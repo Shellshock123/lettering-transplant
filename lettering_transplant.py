@@ -2,8 +2,8 @@
 """
 lettering_transplant.py   (ONE FILE: window + command line)
 =======================
-Move the English lettering from B/W scans into text-cleaned colour pages of the
-same manga, without regenerating or redrawing any artwork.
+Move the English lettering from B/W scans into the colour pages of the same manga
+(cleaned or not: Japanese inside white bubbles is wiped first), without regenerating or redrawing any artwork.
 
 No AI draws or repaints anything. Both versions contain the same drawing, so the
 job is image registration (optional AI models only look for text and bubbles):
@@ -7498,7 +7498,7 @@ class App(_TkRoot):
         f = self.t_batch
         f.columnconfigure(0, weight=1)
         f.rowconfigure(6, weight=1)
-        self.fl_c = FolderList(f, "1. Colour pages (the text-cleaned ones)", "*Clean", "e.g.  *Clean   - leave * to use every sub-folder")
+        self.fl_c = FolderList(f, "1. Colour pages (cleaned or not)", "*Clean", "e.g.  *Clean   - leave * to use every sub-folder")
         self.fl_c.grid(row=0, column=0, sticky="ew")
         self.fl_e = FolderList(f, "2. English pages (the black-and-white scans)", "*", "e.g.  My Manga v*")
         self.fl_c.on_pick = self.fl_e.on_pick = lambda: self._write_settings()

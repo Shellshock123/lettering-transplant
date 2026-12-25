@@ -1,6 +1,6 @@
 # Lettering Transplant
 
-Moves the English lettering from black-and-white manga scans onto the text-cleaned pages of the colour edition.
+Moves the English lettering from black-and-white manga scans onto the pages of the colour edition.
 
 Both editions contain the same drawing, so the program lines the pages up, finds the speech bubbles and copies only the English lettering. No AI draws or repaints anything.
 
@@ -9,7 +9,7 @@ It is one Python file with a window and a command line.
 ## What it does
 
 - Matches each colour page to its English page by itself, including double-page spreads
-- Wipes leftover Japanese inside the bubbles, then places and centres the English
+- Wipes the Japanese inside the speech bubbles, then places and centres the English
 - Saves JPEG, layered PSD (white background / cleaned page / English text), or both
 - Saves each JPEG with the same compression settings as its colour page
 - `flatten` turns hand-edited PSDs back into JPEGs
@@ -61,7 +61,8 @@ None of this is needed. These models only find text or bubbles; they never chang
 
 ## Limits
 
-- The colour pages must already be cleaned. Lettering drawn over artwork, such as big sound effects, mostly has to be done by hand.
+- The colour pages don't have to be cleaned first. Japanese inside white speech bubbles is wiped automatically.
+- Japanese drawn over artwork (sound effects, chapter titles, captions with no bubble) mostly stays, and has to be cleaned and lettered by hand.
 - Check the finished pages. Some bubbles will need fixing in the PSD.
 
 No manga pages are included. Use pages you have the right to use.

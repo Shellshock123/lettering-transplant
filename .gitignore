@@ -1,0 +1,6 @@
+# Ignore everything except the program, so pages, keys and models can't be uploaded by accident
+*
+!.gitignore
+!README.md
+!LICENSE
+!lettering_transplant.py

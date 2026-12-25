@@ -76,6 +76,8 @@ def _appdata_file(name: str) -> Path:
     script, so deleting or moving the program never deletes them. A copy left next to the script by an older version is copied over once."""
     base = os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     d = Path(base) / "LetteringTransplant"
+    if Path(__file__).resolve().with_name("portable.txt").exists():      # portable version: everything stays in its own folder
+        d = Path(__file__).resolve().parent / "data"
     new = d / name
     old = Path(__file__).resolve().with_name(name)
     try:

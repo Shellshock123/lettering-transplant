@@ -6,12 +6,15 @@ Both editions contain the same drawing, so the program lines the pages up, finds
 
 ## Download
 
-**[Download LetteringTransplant-Setup.exe](https://github.com/Shellshock123/lettering-transplant/releases/latest/download/LetteringTransplant-Setup.exe)** (Windows 10 or 11, 64-bit)
+Windows 10 or 11, 64-bit. Everything it needs is included in both, so there is nothing else to install.
 
-1. Open the file and click Install. Everything it needs is included, so there is nothing else to install.
-2. Open **Lettering Transplant** from the desktop or the Start menu.
+**[Installer: LetteringTransplant-Setup.exe](https://github.com/Shellshock123/lettering-transplant/releases/latest/download/LetteringTransplant-Setup.exe)**
+Open it and click Install, then open **Lettering Transplant** from the desktop or the Start menu.
 
-Windows may say "Windows protected your PC", because the installer isn't signed. Click **More info**, then **Run anyway**.
+**[Portable: LetteringTransplant-Portable.zip](https://github.com/Shellshock123/lettering-transplant/releases/latest/download/LetteringTransplant-Portable.zip)**
+Extract the whole zip anywhere, such as a USB stick, then open **Lettering Transplant.exe** in the extracted folder. Settings stay in that folder. To remove it, delete the folder.
+
+Windows may say "Windows protected your PC", because the files aren't signed. Click **More info**, then **Run anyway**.
 
 ## How to use it
 

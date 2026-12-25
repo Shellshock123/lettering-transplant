@@ -390,7 +390,7 @@ def register(feats_src, feats_dst, ratio=0.75):
         return None
     scale = float(np.hypot(M[0, 0], M[1, 0]))
     angle = abs(float(np.degrees(np.arctan2(M[1, 0], M[0, 0]))))
-    if not (0.5 < scale < 2.0) or angle > 5.0:   # pages are upright; anything else is a false match
+    if not (0.2 < scale < 5.0) or angle > 5.0:   # pages are upright; anything else is a false match
         return None
     pts = np.hstack([src[inl], np.ones((inl.sum(), 1), np.float32)]) @ M.T
     err = float(np.median(np.linalg.norm(pts - dst[inl], axis=1)))
@@ -6396,7 +6396,7 @@ def cmd_run(a, rows=None):
             else:
                 keep_rows.append(r)
         if bw:
-            print(f"{bw} black-and-white page(s) (already in English) copied through unchanged")
+            print(f"{bw} black-and-white page(s) taken to be in English already, copied through unchanged (to letter them, turn on \"Also letter black-and-white pages\" / --process-bw)")
         todo = keep_rows
     ai = run_ai_scan(a, [Path(r["color"]) for r in rows], out_root)
     if ai == "dryrun":
@@ -7149,7 +7149,7 @@ def cli_main():
         p.add_argument("--no-dark-boxes", dest="dark_boxes", action="store_false",
                        help="do not rebuild caption boxes on flat dark panels (fill the old box with the panel colour, place the English box)")
         p.add_argument("--process-bw", dest="bw_process", action="store_true",
-                       help="also letter black-and-white colour-set pages (by default they are copied through unchanged)")
+                       help="also letter black-and-white pages: needed when the pages to letter are a B/W edition (by default B/W pages are taken to be in English already and are copied through unchanged)")
         p.add_argument("--no-tables", dest="tables", action="store_false",
                        help="do not rebuild menu-table rows (cells and label column)")
         p.add_argument("--no-tint-panels", dest="tint_panels", action="store_false",
@@ -7265,6 +7265,11 @@ except Exception:  # noqa: BLE001  - no tkinter: the command line still works
     _TkRoot = _TtkLabelFrame = object
 
 HERE = Path(__file__).resolve().parent
+def _has(mod: str) -> bool:
+    import importlib.util
+    return importlib.util.find_spec(mod) is not None
+
+
 def find_cli() -> tuple[Path, bool, str]:
     """The command-line code lives in this same file; the window runs it as a child process."""
     me = Path(__file__).resolve()
@@ -7456,6 +7461,7 @@ class App(_TkRoot):
         self._psd = None
         self.blocks, self.pick, self._scale, self._state, self._LT = [], None, 1.0, None, None
         self.v_cleanun = tk.BooleanVar(value=False)
+        self.v_bw = tk.BooleanVar(value=False)
         self.v_aibub = tk.BooleanVar(value=False)
         self.v_tf = tk.BooleanVar(value=True)
         self.v_dev = tk.StringVar(value="GPU")
@@ -7498,7 +7504,7 @@ class App(_TkRoot):
         f = self.t_batch
         f.columnconfigure(0, weight=1)
         f.rowconfigure(6, weight=1)
-        self.fl_c = FolderList(f, "1. Colour pages (cleaned or not)", "*Clean", "e.g.  *Clean   - leave * to use every sub-folder")
+        self.fl_c = FolderList(f, "1. Pages to letter: colour, or a better B/W edition (cleaned or not)", "*", "* = every sub-folder;  e.g.  *Clean = only folders ending in Clean")
         self.fl_c.grid(row=0, column=0, sticky="ew")
         self.fl_e = FolderList(f, "2. English pages (the black-and-white scans)", "*", "e.g.  My Manga v*")
         self.fl_c.on_pick = self.fl_e.on_pick = lambda: self._write_settings()
@@ -7533,7 +7539,7 @@ class App(_TkRoot):
         self.btn_test = ttk.Button(r2, text="Test AI setup", command=lambda: self.start("selftest"))
         self.btn_test.pack(side="left")
         ttk.Checkbutton(r2, text="Estimate only (count what would be sent, send nothing)", variable=self.v_dry).pack(side="left", padx=14)
-        ttk.Label(r2, text="local = manga-ocr on your PC (pip install manga-ocr); gemini = small bubble crops only, never whole pages",
+        ttk.Label(r2, text="local = manga-ocr on your PC (a separate install); gemini = small bubble crops only, never whole pages",
                   foreground="#666").pack(side="left")
 
         b = ttk.Frame(f)
@@ -7594,9 +7600,10 @@ class App(_TkRoot):
         r2.pack(fill="x", pady=(6, 0))
         ttk.Checkbutton(r2, text="Also copy loose dialogue on the white page margin", variable=self.v_margin).pack(side="left")
         ttk.Checkbutton(r2, text="Include weak page matches", variable=self.v_weak).pack(side="left", padx=14)
+        ttk.Checkbutton(r2, text="Also letter black-and-white pages (for a B/W edition)", variable=self.v_bw).pack(side="left", padx=14)
         r3 = ttk.Frame(s)
         r3.pack(fill="x", pady=(6, 0))
-        ttk.Checkbutton(r3, text="Wipe leftover Japanese in colour bubbles first",
+        ttk.Checkbutton(r3, text="Wipe leftover Japanese in the bubbles first",
                         variable=self.v_cleanjp).pack(side="left")
         ttk.Checkbutton(r3, text="Also clean pages with no English match", variable=self.v_cleanun).pack(side="left", padx=14)
         ttk.Checkbutton(r3, text="Don't overwrite pages already in the output folder", variable=self.v_skipex).pack(side="left", padx=14)
@@ -7605,7 +7612,7 @@ class App(_TkRoot):
         ttk.Label(r5, text="Save pages as").pack(side="left")
         ttk.Combobox(r5, textvariable=self.v_fmt, values=["JPEG", "PSD (layered)", "Both"], width=14, state="readonly").pack(side="left", padx=(4, 12))
         ttk.Checkbutton(r5, text="PSD: also keep the untouched colour page as a hidden layer", variable=self.v_psdorig).pack(side="left")
-        ttk.Label(r5, text="PSD needs:  pip install psd-tools", foreground="#666").pack(side="left", padx=12)
+        ttk.Label(r5, text="" if _has("psd_tools") else "PSD needs:  pip install psd-tools", foreground="#666").pack(side="left", padx=12)
         r4 = ttk.Frame(s)
         r4.pack(fill="x", pady=(6, 0))
         ttk.Checkbutton(r4, text="Also move bold lettering that sits on the artwork outside any bubble (chapter titles, big SFX)",
@@ -7791,6 +7798,8 @@ class App(_TkRoot):
                 a.append("--ai-bubbles")
             if self.v_retype.get():
                 a.append("--retypeset-panels")
+            if self.v_bw.get():
+                a.append("--process-bw")
             if self.v_cleanun.get():
                 a.append("--clean-unmatched")
         if cmd == "clean":
@@ -8186,7 +8195,7 @@ class App(_TkRoot):
         add(f"output folder:   {self.v_out.get() or '(none)'}")
         add(f"workers {self.v_workers.get()}, white threshold {self.v_thr.get()}, edge margin {self.v_inset.get()}")
         add(f"margin text {self.v_margin.get()}, weak matches {self.v_weak.get()}, wipe leftover Japanese {self.v_cleanjp.get()}, "
-            f"clean unmatched {self.v_cleanun.get()}, free text {self.v_free.get()}")
+            f"clean unmatched {self.v_cleanun.get()}, letter B/W pages {self.v_bw.get()}, free text {self.v_free.get()}")
         nd = _load_nudges()
         add(f"hand adjustments: {sum(len(v) for v in nd.values())} on {len(nd)} page(s) in {NUDGES.name}")
         add(f"AI models run on: {self.v_dev.get()}")
@@ -8310,6 +8319,7 @@ class App(_TkRoot):
         self.v_psdorig.set(d.get("psdorig", False))
         self.v_model.set(d.get("model", "auto"))
         self.v_cleanun.set(d.get("cleanun", False))
+        self.v_bw.set(d.get("bw", False))
         if d.get("key_enc"):
             k = _unprotect(d["key_enc"])
             if k:
@@ -8329,7 +8339,7 @@ class App(_TkRoot):
         def now():
             self._save_job = None
             self._write_settings()
-        for v in (self.v_workers, self.v_profile, self.v_thr, self.v_inset, self.v_margin, self.v_weak, self.v_cleanjp, self.v_cleanun, self.v_free, self.v_skipex, self.v_centre, self.v_centre_all,
+        for v in (self.v_workers, self.v_profile, self.v_thr, self.v_inset, self.v_margin, self.v_weak, self.v_cleanjp, self.v_cleanun, self.v_bw, self.v_free, self.v_skipex, self.v_centre, self.v_centre_all,
                   self.v_aibub, self.v_tf, self.v_dev, self.v_force, self.v_retype, self.v_fmt, self.v_psdorig, self.v_ai, self.v_model, self.v_remember, self.v_dry, self.v_out):
             v.trace_add("write", later)
 
@@ -8343,7 +8353,7 @@ class App(_TkRoot):
                 "out": self.v_out.get(), "pc": self.v_pc.get(), "pe": self.v_pe.get(),
                 "workers": self.v_workers.get(), "profile": self.v_profile.get(), "thr": self.v_thr.get(), "inset": self.v_inset.get(),
                 "margin": self.v_margin.get(), "weak": self.v_weak.get(),
-                "cleanjp": self.v_cleanjp.get(), "cleanun": self.v_cleanun.get(), "free": self.v_free.get(), "skipex": self.v_skipex.get(), "centre_on": self.v_centre.get(), "retype": self.v_retype.get(),
+                "cleanjp": self.v_cleanjp.get(), "cleanun": self.v_cleanun.get(), "bw": self.v_bw.get(), "free": self.v_free.get(), "skipex": self.v_skipex.get(), "centre_on": self.v_centre.get(), "retype": self.v_retype.get(),
                 "centre_all": self.v_centre_all.get(), "ai_bubbles": self.v_aibub.get(), "second_look": self.v_tf.get(), "device": self._device(), "force_workers": self.v_force.get(), "estimate_only": self.v_dry.get(),
                 "last_dirs": self.last_dirs, "ai": self.v_ai.get(), "model": self.v_model.get(), "fmt": self.v_fmt.get(), "psdorig": self.v_psdorig.get(),
                 **({"key_enc": _protect(self.v_key.get().strip())} if self.v_remember.get() and self.v_key.get().strip() and _protect("x") else {})},

@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import argparse
 import os as _os
-for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):          # before numpy is loaded. One thread for its maths in every worker: 12 workers with 16 threads each only get in each other's way
+for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):  # before numpy is loaded. One thread for its maths in every worker: 12 workers with 16 threads each only get in each other's way
     _os.environ.setdefault(_v, "1")
 import csv
 import hashlib
@@ -79,7 +79,7 @@ def _appdata_file(name: str) -> Path:
     script, so deleting or moving the program never deletes them. A copy left next to the script by an older version is copied over once."""
     base = os.environ.get("APPDATA") or os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     d = Path(base) / "LetteringTransplant"
-    if Path(__file__).resolve().with_name("portable.txt").exists():      # portable version: everything stays in its own folder
+    if Path(__file__).resolve().with_name("portable.txt").exists():  # portable version: everything stays in its own folder
         d = Path(__file__).resolve().parent / "data"
     new = d / name
     old = Path(__file__).resolve().with_name(name)
@@ -95,7 +95,7 @@ def _appdata_file(name: str) -> Path:
 NUDGE_FILE = _appdata_file("lettering_transplant_nudges.json")
 
 # ---------------------------------------------------------------- how strong is this PC, and how many workers should it use
-GB_PER_WORKER = 0.85       # peak memory of one page being lettered (a 1520x2400 colour page plus its English page and masks)
+GB_PER_WORKER = 0.64  # peak memory of one page being lettered (a 1520x2400 colour page plus its English page and masks)
 
 
 def page_size(path) -> tuple:
@@ -114,7 +114,7 @@ def page_size(path) -> tuple:
             return 0, 0
 
 
-ENGINE = 91                # goes up when pages come out differently: drafts made by an older version are then made again
+ENGINE = 91  # goes up when pages come out differently: drafts made by an older version are then made again
 WORK_H, WORK_W = 2400, 1520
 
 
@@ -127,12 +127,12 @@ def work_scale(w: int, h: int) -> float:
 
 
 def page_gb(size) -> float:
-    """Peak memory of one worker for a page of this size (measured: 1520x2400 = 0.63 GB; a third is kept in hand). Counts the size the page is worked on at."""
+    """Peak memory of one worker for a page of this size (measured: 1520x2400 = 0.51 GB, a double page 1.45 GB; a quarter is kept in hand for single ones). Counts the size the page is worked on at."""
     w, h = size
     if w and h:
         s = work_scale(w, h)
         w, h = w * s, h * s
-    return 0.16 + 0.19 * (w * h / 1e6) if w and h else GB_PER_WORKER
+    return (0.16 + 0.19 * (w * h / 1e6) if w > 1.15 * h else 0.15 + 0.134 * (w * h / 1e6)) if w and h else GB_PER_WORKER
 
 
 def hardware_info() -> dict:
@@ -177,7 +177,7 @@ def recommend_workers(profile: str = "balanced", info: dict | None = None) -> in
     n = {"light": cores // 4, "balanced": cores // 2, "full": cores - 1}.get(profile, cores // 2)
     free = info.get("ram_free_gb")
     if free:
-        n = min(n, int((free - 2.0) // GB_PER_WORKER))      # keep ~2 GB for Windows and your other programs
+        n = min(n, int((free - 2.0) // GB_PER_WORKER))  # keep ~2 GB for Windows and your other programs
     return int(max(1, n))
 
 
@@ -196,7 +196,7 @@ def pc_report() -> str:
           "  full      - fastest, but the PC will feel busy"]
     if i["ram_free_gb"] and i["ram_free_gb"] < 4:
         L.append("\nLow free memory: close other programs (browsers especially) before a big run.")
-    est = 178 * 1.1 / max(1, r["balanced"])          # rough minutes for a 178-page volume
+    est = 178 * 1.1 / max(1, r["balanced"])  # rough minutes for a 178-page volume
     L.append(f"\nRough time for a 178-page volume at 'balanced': about {est:.0f} minutes.")
     return "\n".join(L)
 
@@ -214,7 +214,7 @@ def parse_workers(v: str) -> int:
 def _worker_init():
     crash_log()
     import warnings
-    warnings.simplefilter("ignore", RuntimeWarning)              # (numpy's remarks about empty selections in the notes)
+    warnings.simplefilter("ignore", RuntimeWarning)  # (numpy's remarks about empty selections in the notes)
     _worker_init_()
 
 
@@ -223,14 +223,14 @@ def _worker_init_():
     runs far slower than it should) and below-normal priority, so the PC stays responsive for other work."""
     try:
         import multiprocessing as _mp
-        if _mp.get_start_method(allow_none=True) == "spawn":      # Windows: a fresh process, so this is safe (after a fork it can hang)
+        if _mp.get_start_method(allow_none=True) == "spawn":  # Windows: a fresh process, so this is safe (after a fork it can hang)
             cv2.setNumThreads(1)
             cv2.ocl.setUseOpenCL(False)
     except Exception:
         fault()
         pass
     try:
-        if "torch" in sys.modules:       # never import it just for this: torch alone costs every worker ~1 GB
+        if "torch" in sys.modules:  # never import it just for this: torch alone costs every worker ~1 GB
             sys.modules["torch"].set_num_threads(1)
     except Exception:
         fault()
@@ -238,7 +238,7 @@ def _worker_init_():
     try:
         if os.name == "nt":
             import ctypes
-            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)   # BELOW_NORMAL
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)  # BELOW_NORMAL
         else:
             os.nice(10)
     except Exception:
@@ -258,9 +258,6 @@ REUNITE_MAX_MID = 0.50
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".jxl"}
 
 
-# ---------------------------------------------------------------- fast versions of the pixel work
-# Every one gives exactly the same answer as the plain numpy / OpenCV call it stands for (same values, same type), only sooner: most masks are one bubble on a big page, so only the
-# part of the page with something in it is worked on, and colour channels are compared plane by plane.
 _BIG_PX = 20000
 
 
@@ -284,13 +281,26 @@ def _chan(a, np_f, cv_f):
     return out.view(np.bool_) if a.dtype == np.bool_ else out
 
 
+_PAGE: dict = {}  # answers kept while one page is worked on: "C" the colour page and "ge" the English page as they came in (nobody writes on them)
+
+
+def _kept(key, make):
+    if key not in _PAGE:
+        _PAGE[key] = make()
+    return _PAGE[key]
+
+
 def max3(a):
     """a.max(axis=2)"""
+    if a is _PAGE.get("C"):
+        return _kept("max", lambda: _chan(a, None, cv2.max)).copy()
     return _chan(a, lambda v: v.max(axis=2), cv2.max)
 
 
 def min3(a):
     """a.min(axis=2)"""
+    if a is _PAGE.get("C"):
+        return _kept("min", lambda: _chan(a, None, cv2.min)).copy()
     return _chan(a, lambda v: v.min(axis=2), cv2.min)
 
 
@@ -321,8 +331,28 @@ def mean_(a):
 
 def _box_of(m: np.ndarray):
     """x0, y0, x1, y1 round everything that is not 0 in a uint8 mask, or None when it is empty."""
-    x, y, w, h = cv2.boundingRect(m)
+    x, y, w, h = rect_(m)
     return (x, y, x + w, y + h) if w and h else None
+
+
+def rect_(m):
+    """cv2.boundingRect(m); on a big mask eight pixels are looked at in one go."""
+    if not isinstance(m, np.ndarray) or m.ndim != 2 or m.dtype != np.uint8 or m.size < 200000 or m.shape[1] % 8 or not m.flags.c_contiguous:
+        return cv2.boundingRect(m)
+    v = m.view(np.uint64)
+    ys = np.flatnonzero(np.bitwise_or.reduce(v, axis=1))
+    if not len(ys):
+        return 0, 0, 0, 0
+    y0, y1 = int(ys[0]), int(ys[-1]) + 1
+    xs = np.flatnonzero(np.bitwise_or.reduce(v[y0:y1], axis=0).view(np.uint8))
+    return int(xs[0]), y0, int(xs[-1] - xs[0]) + 1, y1 - y0
+
+
+def same_(a: np.ndarray, b: np.ndarray) -> bool:
+    """np.array_equal(a, b)"""
+    if a.shape != b.shape or a.dtype != b.dtype or a.nbytes % 8 or not (a.flags.c_contiguous and b.flags.c_contiguous):
+        return np.array_equal(a, b)
+    return bool((a.reshape(-1).view(np.uint64) == b.reshape(-1).view(np.uint64)).all())
 
 
 def has_ids(lab: np.ndarray, st: np.ndarray, ids) -> np.ndarray:
@@ -440,7 +470,7 @@ def erode_(a, k, **kw):
     x0, y0, x1, y1 = max(0, b[0] - 1), max(0, b[1] - 1), min(W, b[2] + 1), min(H, b[3] + 1)
     p = _kernel_plan(k)
     c = a[y0:y1, x0:x1]
-    if p:                                                     # the same as growing what is outside (beyond the page edge counts as inside)
+    if p:  # the same as growing what is outside (beyond the page edge counts as inside)
         d = cv2.bitwise_not(_grow(cv2.bitwise_not(c), p))
     else:
         d = cv2.erode(c, k)
@@ -466,14 +496,14 @@ def components_(a, connectivity=8, **kw):
     b = _box_of(a)
     if b is None:
         return cv2.connectedComponentsWithStats(a, connectivity=connectivity)
-    x0, y0, x1, y1 = b[0] & ~1, b[1] & ~1, min(W, b[2] + 1), min(H, b[3] + 1)                       # (from an even corner: the numbering goes by blocks of 2 x 2)
+    x0, y0, x1, y1 = b[0] & ~1, b[1] & ~1, min(W, b[2] + 1), min(H, b[3] + 1)  # (from an even corner: the numbering goes by blocks of 2 x 2)
     if (x1 - x0) * (y1 - y0) > 0.7 * H * W:
         return cv2.connectedComponentsWithStats(a, connectivity=connectivity)
     n, lab, st, ce = cv2.connectedComponentsWithStats(a[y0:y1, x0:x1], connectivity=connectivity)
     L = np.zeros((H, W), np.int32)
     L[y0:y1, x0:x1] = lab
     n0, bx = int(st[0, 4]), [st[0, 0] + x0, st[0, 1] + y0, st[0, 0] + st[0, 2] + x0, st[0, 1] + st[0, 3] + y0] if st[0, 4] else [W, H, 0, 0]
-    for q in ((0, 0, W, y0), (0, y1, W, H), (0, 0, x0, H), (x1, 0, W, H)):                          # the ground: the strips round the part looked at belong to it too
+    for q in ((0, 0, W, y0), (0, y1, W, H), (0, 0, x0, H), (x1, 0, W, H)):  # the ground: the strips round the part looked at belong to it too
         if q[2] > q[0] and q[3] > q[1]:
             bx = [min(bx[0], q[0]), min(bx[1], q[1]), max(bx[2], q[2]), max(bx[3], q[3])]
     st[1:, 0] += x0
@@ -501,11 +531,8 @@ def labels_(a, connectivity=8, **kw):
     return n, L
 
 
-# ---------------------------------------------------------------- the inside story, for "Copy log"
-# While a page is made its worker notes what each step did, what became of every text the finder saw, why bubbles were left alone, and every error that was caught on the way (with the
-# line of code and the values in it). It goes into "<output> - work files/trace", one small file per page. Nothing here changes a pixel.
 _TR: dict = {"on": False, "L": [], "steps": [], "prev": None, "who": None, "t": 0.0, "faults": 0, "left": []}
-_FAULTS: dict = {}                                            # (line, kind of error) -> [times, text]
+_FAULTS: dict = {}  # (line, kind of error) -> [times, text]
 _SECRET = re.compile(r"AIza[\w-]{20,}|AQ\.[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}")
 
 
@@ -556,7 +583,7 @@ def fault() -> None:
             tb = tb.tb_next
         me = [q for q in fr if q[0].f_code.co_filename == __file__] or fr
         if et is FileNotFoundError and me[-1][0].f_code.co_name.lstrip("_").startswith("load"):
-            return                                               # (settings that have not been saved yet)
+            return  # (settings that have not been saved yet)
         key = (me[-1][1], et.__name__)
         _TR["faults"] += _TR["on"]
         if key in _FAULTS:
@@ -593,8 +620,8 @@ def mark(out: np.ndarray, what: str, first=None) -> None:
             _TR.update(prev=first.copy(), who=np.zeros(out.shape[:2], np.uint8), steps=[])
         if _TR["prev"] is None or _TR["prev"].shape != out.shape:
             return
-        d = max3(cv2.absdiff(out, _TR["prev"]))
-        b = _box_of(d)
+        d = None if same_(out, _TR["prev"]) else max3(cv2.absdiff(out, _TR["prev"]))
+        b = None if d is None else _box_of(d)
         n = cv2.countNonZero(d) if b else 0
         if n and len(_TR["steps"]) < 254:
             _TR["who"][b[1]:b[3], b[0]:b[2]][d[b[1]:b[3], b[0]:b[2]] > 0] = len(_TR["steps"]) + 1
@@ -615,7 +642,7 @@ def trace_spots(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray,
         say("--- every text on the page (x y w h) and what became of it")
         shown: list = []
         for q in sorted(hits or [], key=lambda t: -t[4] * t[5]):
-            if q[0] not in ("text", "sfx") or q[1] < 0.3 or any(_over(z, q[2:6]) > 0.8 for z in shown):      # (its overlapping looks at the page find the same text more than once)
+            if q[0] not in ("text", "sfx") or q[1] < 0.3 or any(_over(z, q[2:6]) > 0.8 for z in shown):  # (its overlapping looks at the page find the same text more than once)
                 continue
             shown.append(q[2:6])
             x, y, w, h = (int(v) for v in q[2:6])
@@ -719,7 +746,7 @@ def trace_run(out_root, what: str) -> None:
         d = work_dir(Path(out_root)) / "trace"
         d.mkdir(parents=True, exist_ok=True)
         os.environ["LT_TRACE_DIR"] = str(d)
-        if not _TR.get("run"):                                   # (matching and lettering in one go share their notes)
+        if not _TR.get("run"):  # (matching and lettering in one go share their notes)
             for n in ("_errors.txt", "_crash.txt"):
                 try:
                     (d / n).unlink(missing_ok=True)
@@ -772,9 +799,6 @@ def trace_text(folder, color) -> str:
         return f"(no trace of this page: {type(e).__name__})"
 
 
-# --------------------------------------------------------------------------- #
-# I/O (unicode-safe on Windows: cv2.imread cannot open Japanese paths)
-# --------------------------------------------------------------------------- #
 def imread(path) -> np.ndarray:
     data = np.fromfile(str(path), dtype=np.uint8)
     img = cv2.imdecode(data, cv2.IMREAD_COLOR)
@@ -790,7 +814,7 @@ def imwrite(path, img, quality=95):
     ext = path.suffix.lower() or ".jpg"
     params = [cv2.IMWRITE_JPEG_QUALITY, quality] if ext in (".jpg", ".jpeg") else []
     ok, buf = False, None
-    for attempt in range(4):                       # a failed encode is nearly always a short memory shortage: free what we can, wait, try again
+    for attempt in range(4):  # a failed encode is nearly always a short memory shortage: free what we can, wait, try again
         try:
             ok, buf = cv2.imencode(ext, img, params)
         except Exception:  # noqa: BLE001
@@ -806,9 +830,6 @@ def imwrite(path, img, quality=95):
     buf.tofile(str(path))
 
 
-# ---------------------------------------------------------------- finished JPEGs: saved with the settings of the colour page they were made from
-# No encoder default is ever used: the compression tables (what "quality" really is), the colour sampling and the progressive flag are read from the colour page's own file, handed
-# over explicitly, and the saved file is opened again to prove they are the same. A page whose colour page is no JPEG gets 95 with full colour detail, also stated explicitly.
 _JQ = (16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
        18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99)
 JPEG_FALLBACK_QUALITY = 95
@@ -847,7 +868,6 @@ def jpeg_recipe(src) -> dict | None:
             if len(tabs) < 3:
                 tabs = [tabs[0]] * 3
             q, exact = _jpeg_quality_of(tabs[0])
-            # a sampling Pillow cannot write (4:4:0 for example) is saved with full colour detail: never with less than the page had
             return {"tables": tabs, "sampling": 0 if samp is None else samp, "progressive": bool(im.info.get("progressive") or im.info.get("progression")),
                     "icc": im.info.get("icc_profile"), "quality": q, "exact": exact}
     except Exception:  # noqa: BLE001
@@ -866,7 +886,7 @@ def jpeg_bytes(img_bgr: np.ndarray, src=None) -> bytes:
     from PIL import ImageFile
     r = jpeg_recipe(src) if src else None
     im = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
-    ImageFile.MAXBLOCK = max(ImageFile.MAXBLOCK, im.width * im.height * 4)       # room for the whole page, so "optimize" cannot run out of buffer
+    ImageFile.MAXBLOCK = max(ImageFile.MAXBLOCK, im.width * im.height * 4)  # room for the whole page, so "optimize" cannot run out of buffer
     buf = io.BytesIO()
     if r is None:
         im.save(buf, "JPEG", quality=JPEG_FALLBACK_QUALITY, subsampling=0, optimize=True)
@@ -888,7 +908,7 @@ def save_page(path, img, src) -> None:
         return imwrite(path, img)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = None
-    for attempt in range(4):                       # short of memory: free what we can, wait, try again
+    for attempt in range(4):  # short of memory: free what we can, wait, try again
         try:
             data = jpeg_bytes(img, src)
             break
@@ -932,10 +952,7 @@ def collect_folders(roots: list[str], glob: str) -> list[Path]:
     return out
 
 
-# --------------------------------------------------------------------------- #
-# Registration
-# --------------------------------------------------------------------------- #
-_SEEN: list = []                                               # the feature points of the last few pictures: a doubtful page is compared with several others
+_SEEN: list = []  # the feature points of the last few pictures: a doubtful page is compared with several others
 
 
 def sift_feats(gray: np.ndarray, max_side: int = 1400, n: int = 3000):
@@ -979,7 +996,7 @@ def _good_pairs(ds: np.ndarray, dd: np.ndarray, ratio: float) -> tuple:
     return np.concatenate(qi), np.concatenate(ti)
 
 
-_SHARE = [1.0]                                                 # of the last register(): which part of the matching points agreed on the place
+_SHARE = [1.0]  # of the last register(): which part of the matching points agreed on the place
 
 
 def register(feats_src, feats_dst, ratio=0.75):
@@ -1001,7 +1018,7 @@ def register(feats_src, feats_dst, ratio=0.75):
         return None
     scale = float(np.hypot(M[0, 0], M[1, 0]))
     angle = abs(float(np.degrees(np.arctan2(M[1, 0], M[0, 0]))))
-    if not (0.2 < scale < 5.0) or angle > 5.0:   # pages are upright; anything else is a false match
+    if not (0.2 < scale < 5.0) or angle > 5.0:  # pages are upright; anything else is a false match
         return None
     _SHARE[0] = float(np.count_nonzero(inl)) / len(inl)
     pts = np.hstack([src[inl], np.ones((sum_(inl), 1), np.float32)]) @ M.T
@@ -1073,10 +1090,13 @@ def join_spread(right: np.ndarray, left: np.ndarray) -> np.ndarray:
     return np.hstack([rs(left), rs(right)])  # right-to-left reading: page 1 on the right
 
 
-# --------------------------------------------------------------------------- #
-# Compositing
-# --------------------------------------------------------------------------- #
 def _white(img: np.ndarray, thr: int) -> np.ndarray:
+    if img is _PAGE.get("Cw"):  # (the page with its bubbles wiped, asked for again and again)
+        return _kept(("white", thr), lambda: _white_(img, thr)).copy()
+    return _white_(img, thr)
+
+
+def _white_(img: np.ndarray, thr: int) -> np.ndarray:
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     return ((min3(img) >= thr) & (hsv[..., 1] < 40)).astype(np.uint8)
 
@@ -1108,7 +1128,32 @@ class _Packed:
         return _Packed(self.H, self.W, [q for q in self._it if test(q)])
 
 
-_CANDS: list = []                                              # the last few answers of _bubble_candidates
+class _Shapes:
+    """White shapes (page-sized mask, area, filled area), kept as cut-outs. `each` hands them out one by one and marks in the two sets which of them are boxed / merged."""
+
+    def __init__(self, items, boxed, merged):
+        self.shape, self._it = items[0][0].shape if items else (0, 0), []
+        for q in items:
+            x, y, w, h = rect_(q[0])
+            self._it.append((x, y, q[0][y:y + h, x:x + w].copy(), q[1], q[2], id(q[0]) in boxed, id(q[0]) in merged))
+        boxed.clear()
+        merged.clear()
+
+    def each(self, boxed=None, merged=None):
+        for x, y, c, a, f, bx, mg in self._it:
+            m = np.zeros(self.shape, np.uint8)
+            m[y:y + c.shape[0], x:x + c.shape[1]] = c
+            for s, on in ((boxed, bx), (merged, mg)):
+                if s is not None:
+                    s.clear()
+                    if on:
+                        s.add(id(m))
+            yield m, a, f
+
+    __iter__ = each
+
+
+_CANDS: list = []  # the last few answers of _bubble_candidates
 
 
 def _bubble_candidates(img: np.ndarray, thr: int, min_frac=0.00025, max_frac=0.10, notch_fill=True, packed=False):
@@ -1135,9 +1180,6 @@ def _bubble_candidates(img: np.ndarray, thr: int, min_frac=0.00025, max_frac=0.1
         filled = np.zeros_like(comp)
         cv2.drawContours(filled, cnts, -1, 1, thickness=cv2.FILLED)
         if notch_fill:
-            # Lettering that touches the outline leaves a small notch in the white region, so it would never be
-            # wiped. Close notches that are narrow compared with the bubble (never large concavities, which is
-            # where artwork overlaps the bubble's edge), and refuse if it would add more than a sliver.
             k = int(np.clip(0.12 * min(w, h), 7, 19)) | 1
             pad = k + 2
             fp = cv2.copyMakeBorder(filled, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
@@ -1209,7 +1251,7 @@ def apply_nudges(out: np.ndarray, layer: np.ndarray, covered: np.ndarray, nudges
     blocks_out = [{k: b[k] for k in ("cx", "cy", "w", "h")} for b in blocks]
     applied = []
     for nd in nudges or []:
-        _tol = 160 if nd.get("xr") else 60            # one piece of a block that spans two lobes: the block's own centre is further away
+        _tol = 160 if nd.get("xr") else 60  # one piece of a block that spans two lobes: the block's own centre is further away
         cands = [b for b in blocks if abs(b["cx"] - nd["x"]) <= _tol and abs(b["cy"] - nd["y"]) <= _tol]
         if not cands:
             continue
@@ -1217,14 +1259,14 @@ def apply_nudges(out: np.ndarray, layer: np.ndarray, covered: np.ndarray, nudges
         _bm = ((lab_b == b["id"]) & (layer > 0.005)).astype(np.uint8)
         _nb, _lb, _sb, _ = components_(_bm, connectivity=8)
         _keepb = np.zeros(_nb, bool)
-        _keepb[1:] = _sb[1:, cv2.CC_STAT_AREA] >= 30            # scraps of a few pixels (dust, thin stray dashes) are not lettering: they never travel with the block
+        _keepb[1:] = _sb[1:, cv2.CC_STAT_AREA] >= 30  # scraps of a few pixels (dust, thin stray dashes) are not lettering: they never travel with the block
         _ltb = _keepb & (_sb[:, cv2.CC_STAT_AREA] >= 60) & (_sb[:, cv2.CC_STAT_HEIGHT] >= 11) & (_sb[:, cv2.CC_STAT_WIDTH] >= 5)
         _kb0 = dilate_((_ltb[_lb]).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (61, 61))) > 0
-        for _q in range(1, _nb):                                # ... but a full stop, a dot of "...", an i-dot IS lettering: a small, dark, compact blob always travels
+        for _q in range(1, _nb):  # ... but a full stop, a dot of "...", an i-dot IS lettering: a small, dark, compact blob always travels
             if _keepb[_q] and max(_sb[_q, 2], _sb[_q, 3]) > 150 and _sb[_q, 4] < 0.12 * int(_sb[_q, 2]) * int(_sb[_q, 3]) + 6 * max(_sb[_q, 2], _sb[_q, 3]):
                 _qm = (_lb[_sb[_q, 1]:_sb[_q, 1] + _sb[_q, 3], _sb[_q, 0]:_sb[_q, 0] + _sb[_q, 2]] == _q).astype(np.uint8)
                 if float(cv2.distanceTransform(np.pad(_qm, 1), cv2.DIST_L2, 3).max()) < 5.0:
-                    _keepb[_q] = False                      # a long thin line is a piece of an outline, not lettering
+                    _keepb[_q] = False  # a long thin line is a piece of an outline, not lettering
                 continue
             if not _keepb[_q] and _sb[_q, cv2.CC_STAT_AREA] >= 6:
                 _qx, _qy, _qw, _qh, _qa = [int(v) for v in _sb[_q]]
@@ -1246,7 +1288,6 @@ def apply_nudges(out: np.ndarray, layer: np.ndarray, covered: np.ndarray, nudges
                 break
         if sx == 0 and sy == 0:
             continue
-        # the paper under the lettering: white in a bubble
         _by0, _by1, _bx0, _bx1 = int(ys_b.min()), int(ys_b.max()) + 1, int(xs_b.min()), int(xs_b.max()) + 1
         _pap = dilate_((layer[_by0:_by1, _bx0:_bx1] > 0.005).astype(np.uint8), np.ones((7, 7), np.uint8)) == 0
         _pap &= covered[_by0:_by1, _bx0:_bx1]
@@ -1255,7 +1296,6 @@ def apply_nudges(out: np.ndarray, layer: np.ndarray, covered: np.ndarray, nudges
         if len(_pp) >= 50:
             _md = np.median(_pp, axis=0)
             if _md.min() < 250:
-                # a flat tint is put back under the moved lettering; on anything uneven the block stays exactly where it was laid
                 if mean_((np.abs(_pp.astype(np.float32) - _md).max(1) > 8)) > 0.04:
                     continue
                 _paper = _md
@@ -1265,8 +1305,8 @@ def apply_nudges(out: np.ndarray, layer: np.ndarray, covered: np.ndarray, nudges
             _wm = (dilate_(_wm, np.ones((7, 7), np.uint8)) > 0) & covered & ~((layer > 0.005) & (_wm == 0))
             out[_wm] = _paper.astype(np.uint8)
         else:
-            out[ys_b, xs_b] = 255                       # wipe the block where it was ...
-        out[y2, x2] = (out[y2, x2].astype(np.float32) * (1.0 - vals[:, None])).astype(np.uint8)   # ... and lay it down again
+            out[ys_b, xs_b] = 255  # wipe the block where it was ...
+        out[y2, x2] = (out[y2, x2].astype(np.float32) * (1.0 - vals[:, None])).astype(np.uint8)  # ... and lay it down again
         applied.append({"x": nd["x"], "y": nd["y"], "moved": [sx, sy], "asked": [nd["dx"], nd["dy"]], "block": [b["cx"], b["cy"]]})
     return blocks_out, applied
 
@@ -1325,7 +1365,7 @@ def fit_blocks(Tw: np.ndarray, inw: np.ndarray, gap: float = 6.0, max_shift: int
         fp = cv2.copyMakeBorder(free.astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
         dt = cv2.distanceTransform(fp, cv2.DIST_L2, 3)[1:-1, 1:-1]
         if dt.max() < 20:
-            continue                                    # a thin strip, not a speech bubble
+            continue  # a thin strip, not a speech bubble
         ys, xs = nonzero_(m)
         if len(ys) > 4000:
             sel = np.linspace(0, len(ys) - 1, 4000).astype(int)
@@ -1359,7 +1399,6 @@ def fit_blocks(Tw: np.ndarray, inw: np.ndarray, gap: float = 6.0, max_shift: int
             c2, f02, mean2 = evaluate(sc, DX2, DY2)
             sco2 = c2 + 0.12 * mean2 - 0.03 * np.hypot(DX2, DY2) - np.where(f02 > 0.002, 1e3 * f02 + 100, 0)
             j2 = int(np.argmax(sco2))
-            # staying put is preferred unless the best place is clearly better
             c0, f00, m0 = evaluate(sc, np.zeros(1), np.zeros(1))
             sco0 = float(c0[0] + 0.12 * m0[0] - (1e3 * f00[0] + 100 if f00[0] > 0.002 else 0))
             if sco0 >= float(sco2[j2]) - 1.0 - 0.03 * np.hypot(DX2[j2], DY2[j2]):
@@ -1384,7 +1423,6 @@ def fit_blocks(Tw: np.ndarray, inw: np.ndarray, gap: float = 6.0, max_shift: int
         if plan is None:
             continue
         sc, dx, dy = plan
-        # update where this block now stands, for the blocks still to be placed
         if sc != 1.0 or dx or dy:
             M_ = np.array([[sc, 0, cx * (1 - sc) + dx], [0, sc, cy * (1 - sc) + dy]], np.float32)
             nm = cv2.warpAffine(m.astype(np.uint8), M_, (Ww, Hh), flags=cv2.INTER_NEAREST) > 0
@@ -1474,22 +1512,22 @@ def refit_lossy(Tw: np.ndarray, inw: np.ndarray, plans: list, trust: np.ndarray,
             return None
         return {"m": m, "cx": cx, "cy": cy, "sc": best[1], "dx": best[2], "dy": best[3]}
 
-    def _trusted(m):                                             # most of the block already lies in this bubble: it is this bubble's lettering, not a neighbour's
+    def _trusted(m):  # most of the block already lies in this bubble: it is this bubble's lettering, not a neighbour's
         return float(sum_((m & inw))) >= 0.55 * float(sum_(m))
     failed = False
     mixed = (Tw | other if other is not None else Tw) & ~letters
-    for it in items:                                             # ink that is not clearly a letter in the middle of the lettering: pulling the block apart would tear a word
+    for it in items:  # ink that is not clearly a letter in the middle of the lettering: pulling the block apart would tear a word
         _yy, _xx = nonzero_(it[0])
         if float(sum_(mixed[max(0, _yy.min() - 4):_yy.max() + 5, max(0, _xx.min() - 4):_xx.max() + 5])) > 0.04 * float(sum_(it[0])):
             return plans, False
-        if other is not None:                                    # a letter fused with the English bubble's outline stands right beside the block (the T of a word): do not leave it behind
+        if other is not None:  # a letter fused with the English bubble's outline stands right beside the block (the T of a word): do not leave it behind
             _sd = (other & ~letters)[max(0, _yy.min() - 2):_yy.max() + 3, max(0, _xx.min() - 45):_xx.max() + 46]
             _sdt = cv2.distanceTransform(cv2.copyMakeBorder(_sd.astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 3)
             if tracing():
                 say("SIDE", int(sum_(_sd)), int(sum_((_sdt >= 3.4))), round(float(_sdt.max()), 1), "loss", round(_loss(*it), 3))
             if _loss(*it) > loss_max and _loss(*it) < 0.05 and int(sum_((_sdt >= 3.4))) >= 12:
                 return plans, False
-    if len(items) >= 2:                                          # blocks that were placed on top of each other
+    if len(items) >= 2:  # blocks that were placed on top of each other
         _acc = np.zeros((Hh, Ww), np.uint8); _o0 = np.zeros((Hh, Ww), np.uint8)
         for it in items:
             _mk = dilate_(_mask(*it), np.ones((3, 3), np.uint8))
@@ -1510,7 +1548,7 @@ def refit_lossy(Tw: np.ndarray, inw: np.ndarray, plans: list, trust: np.ndarray,
             continue
         it[1] = q
         changed = True
-    if failed:                                                   # the pieces are in each other's way: fit all of the bubble's lettering together, keeping its arrangement
+    if failed:  # the pieces are in each other's way: fit all of the bubble's lettering together, keeping its arrangement
         good = [it for it in items if _trusted(it[0])]
         if len(good) >= 2:
             mm = np.zeros((Hh, Ww), bool)
@@ -1524,7 +1562,7 @@ def refit_lossy(Tw: np.ndarray, inw: np.ndarray, plans: list, trust: np.ndarray,
     if not changed:
         return plans, False
     new = [dict(it[1], m=it[0]) for it in items if it[1] is not None]
-    for q in plans:                                              # pieces that are not letters keep the plan they had
+    for q in plans:  # pieces that are not letters keep the plan they had
         rest = q["m"] & ~letters
         if rest.any():
             new.append(dict(q, m=rest))
@@ -1539,7 +1577,7 @@ def small_signs(out: np.ndarray, C_in: np.ndarray, cands: list, fills: list, alp
     done = 0
     seen = np.zeros((H, W), bool)
     for full in cands:
-        x, y, w, h = cv2.boundingRect(full)
+        x, y, w, h = rect_(full)
         ar = int(sum_((full > 0)))
         if not (1500 <= ar <= 20000 and 50 <= w <= 260 and 35 <= h <= 160) or ar < 0.35 * w * h:
             continue
@@ -1553,7 +1591,7 @@ def small_signs(out: np.ndarray, C_in: np.ndarray, cands: list, fills: list, alp
         dark = ((mx < 150) & (mx - mn < 50)).astype(np.uint8)
         col = ((mx - mn) >= 28).astype(np.uint8)
         ln = morph_(dark, cv2.MORPH_OPEN, np.ones((1, 41), np.uint8)) | morph_(dark, cv2.MORPH_OPEN, np.ones((31, 1), np.uint8))
-        for sh in (-1, 1):                                       # a frame line drawn a little askew
+        for sh in (-1, 1):  # a frame line drawn a little askew
             for L, vert in ((41, False), (31, True)):
                 k = np.zeros((3, L) if not vert else (L, 3), np.uint8)
                 for t in range(L):
@@ -1564,7 +1602,7 @@ def small_signs(out: np.ndarray, C_in: np.ndarray, cands: list, fills: list, alp
                         k[r, t] = 1
                 ln |= morph_(dark, cv2.MORPH_OPEN, k)
         bar = (dilate_(ln, np.ones((3, 3), np.uint8)) > 0) | (morph_(col, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0)
-        for f in fills:                                          # a speech bubble lying over the tag
+        for f in fills:  # a speech bubble lying over the tag
             fz = f[sl] > 0
             if fz.any() and int(sum_(fz)) and float(sum_((fz & fs))) < 0.3 * sum_(fs):
                 bar |= dilate_(fz.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0
@@ -1573,7 +1611,7 @@ def small_signs(out: np.ndarray, C_in: np.ndarray, cands: list, fills: list, alp
         if n < 2 or cnt.max() < 0.6 * sum_(fs):
             continue
         ins = lab == int(cnt.argmax())
-        if ins[0].any() or ins[-1].any() or ins[:, 0].any() or ins[:, -1].any():      # open on one side (hair or a hand lies across the frame): keep to the tag's own outline there
+        if ins[0].any() or ins[-1].any() or ins[:, 0].any() or ins[:, -1].any():  # open on one side (hair or a hand lies across the frame): keep to the tag's own outline there
             _hc, _ = cv2.findContours(fs.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             _hm = np.zeros(fs.shape, np.uint8); cv2.fillPoly(_hm, [cv2.convexHull(max(_hc, key=cv2.contourArea))], 1)
             n, lab = labels_((~bar & (_hm > 0)).astype(np.uint8), connectivity=4)
@@ -1592,15 +1630,14 @@ def small_signs(out: np.ndarray, C_in: np.ndarray, cands: list, fills: list, alp
         frame = float(mean_(lnd[rim])) if rim.any() else 0.0
         if tracing():
             say("TAGTRY", "", x, y, w, h, "frame", round(frame, 2), "rect", round(float(sum_(ins)) / (iw * ih), 2))
-        if frame < 0.62 or sum_(ins) < 0.8 * iw * ih or iw > 170 or ih > 100:           # a name plate has a straight ruled frame; a speech bubble has not
+        if frame < 0.62 or sum_(ins) < 0.8 * iw * ih or iw > 170 or ih > 100:  # a name plate has a straight ruled frame; a speech bubble has not
             continue
         paper = mn >= 225
         ndk, ldk, sdk, _ = components_((dark > 0).astype(np.uint8) & ins.astype(np.uint8), connectivity=8)
         deep = erode_(np.pad(ins.astype(np.uint8), 1), np.ones((9, 9), np.uint8))[1:-1, 1:-1] > 0
-        hw = sum(1 for i in range(1, ndk) if sdk[i, 4] >= 10 and mean_(deep[ldk == i]) > 0.6)          # handwriting well inside the tag (an emptied bubble has none)
+        hw = sum(1 for i in range(1, ndk) if sdk[i, 4] >= 10 and mean_(deep[ldk == i]) > 0.6)  # handwriting well inside the tag (an emptied bubble has none)
         if hw < 4 or float(mean_(paper[ins])) < 0.5 or float(mean_((paper | (dilate_(dark, np.ones((5, 5), np.uint8)) > 0))[ins])) < 0.93:
             continue
-        # is old handwriting still standing there?
         o = out[sl].astype(np.int16)
         same = (max3(np.abs(o - c)) <= 40) & (dark > 0) & ins & ~(dilate_((text_layer[sl] > 0.25).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
         if int(sum_(same)) < 40:
@@ -1650,7 +1687,7 @@ def small_signs(out: np.ndarray, C_in: np.ndarray, cands: list, fills: list, alp
         text_layer[sl][fillm] = lay[fillm]
         nd2, ld2, sd2, _ = components_(((dark > 0) & (dilate_(ln, np.ones((3, 3), np.uint8)) == 0)).astype(np.uint8), connectivity=8)
         nin = dilate_(ins.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-        for i in range(1, nd2):                                  # the ends of strokes that run into the frame
+        for i in range(1, nd2):  # the ends of strokes that run into the frame
             if sd2[i, 4] <= 250 and max(sd2[i, 2], sd2[i, 3]) <= 40:
                 q_ = ld2 == i
                 if nin[q_].any() and not col[dilate_(q_.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0].any():
@@ -1688,7 +1725,7 @@ def divided_signs(out: np.ndarray, C_in: np.ndarray, cands: list, alpha: np.ndar
     done = 0
     seen = np.zeros((H, W), bool)
     for full in cands:
-        x, y, w, h = cv2.boundingRect(full)
+        x, y, w, h = rect_(full)
         ar = int(sum_((full > 0)))
         if not (600 <= ar <= 20000 and 50 <= w <= 260 and 16 <= h <= 160):
             continue
@@ -1709,7 +1746,6 @@ def divided_signs(out: np.ndarray, C_in: np.ndarray, cands: list, alpha: np.ndar
                     k[(t, r) if vert else (r, t)] = 1
                 ln |= morph_(dark, cv2.MORPH_OPEN, k)
         bar = dilate_(ln, np.ones((3, 3), np.uint8)) > 0
-        # dividers usually stop a little short of the frame: carry them on (for the split only) so that every cell is closed
         n, lab, st, _ = components_((~bar).astype(np.uint8), connectivity=4)
         for i in range(1, n):
             cx, cy, cw, ch, ca = (int(v) for v in st[i])
@@ -1717,7 +1753,7 @@ def divided_signs(out: np.ndarray, C_in: np.ndarray, cands: list, alpha: np.ndar
                 continue
             box_ = np.zeros(bar.shape, np.uint8); box_[cy + 3:cy + ch - 3, cx + 3:cx + cw - 3] = 1
             nl_, ll_, sl_, _ = components_((bar & (box_ > 0)).astype(np.uint8), connectivity=8)
-            for j in range(1, nl_):                                # a cross / T of lines is one piece: take its long rows and columns
+            for j in range(1, nl_):  # a cross / T of lines is one piece: take its long rows and columns
                 m_ = ll_ == j
                 rows, cols = m_[:, cx:cx + cw].sum(axis=1), m_[cy:cy + ch].sum(axis=0)
                 for r_ in nonzero_(rows >= 0.5 * cw)[0]:
@@ -1771,7 +1807,7 @@ def divided_signs(out: np.ndarray, C_in: np.ndarray, cands: list, alpha: np.ndar
         if len(let) < 4:
             continue
         mh = float(np.median([st_ink[i, 3] for i in let]))
-        let = [i for i in let if 0.5 * mh <= st_ink[i, 3] <= 1.7 * mh and st_ink[i, 2] <= 6 * mh and (st_ink[i, 2] <= 1.3 * mh or st_ink[i, 4] >= 0.33 * st_ink[i, 2] * st_ink[i, 3])]      # (small bold letters often run together into one piece)
+        let = [i for i in let if 0.5 * mh <= st_ink[i, 3] <= 1.7 * mh and st_ink[i, 2] <= 6 * mh and (st_ink[i, 2] <= 1.3 * mh or st_ink[i, 4] >= 0.33 * st_ink[i, 2] * st_ink[i, 3])]  # (small bold letters often run together into one piece)
         jobs, ok_all, still = [], True, 0
         dts = {i: cv2.distanceTransform((lab != i).astype(np.uint8), cv2.DIST_L2, 3) for i, _ in sub}
         own = {i: [] for i, _ in sub}
@@ -1834,7 +1870,7 @@ def _rewrap(al: np.ndarray, room: np.ndarray, want: tuple, least: float):
             rows.append({"cy": cy, "c": [c]})
     if not rows or any(max(q[3] for q in r_["c"]) > 1.9 * mh for r_ in rows) or any(b["cy"] - a["cy"] < 0.8 * mh for a, b in zip(rows, rows[1:])):
         return None
-    for c in cs:                                                   # stops, dots and commas go with the nearest line
+    for c in cs:  # stops, dots and commas go with the nearest line
         if c[3] < 0.6 * mh:
             r_ = min(rows, key=lambda q: abs(q["cy"] - (c[1] + c[3] / 2)))
             if abs(r_["cy"] - (c[1] + c[3] / 2)) > 0.95 * mh:
@@ -1893,7 +1929,13 @@ def _rewrap(al: np.ndarray, room: np.ndarray, want: tuple, least: float):
 def _in_box(b, hits, share=0.75, low=0.3) -> bool:
     """Is this place inside a speech bubble / text box the finder sees?"""
     x, y, w, h = b
-    return any(q[0] == "bubble" and q[1] >= low and max(0, min(x + w, q[2] + q[4]) - max(x, q[2])) * max(0, min(y + h, q[3] + q[5]) - max(y, q[3])) >= share * w * h for q in hits or [])
+    x1, y1, need = x + w, y + h, share * w * h
+    for q in hits or ():
+        if q[0] == "bubble" and q[1] >= low:
+            u, v = min(x1, q[2] + q[4]) - max(x, q[2]), min(y1, q[3] + q[5]) - max(y, q[3])
+            if (u * v if u > 0 and v > 0 else 0) >= need:
+                return True
+    return False
 
 
 def leave_sfx(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray, boxes: list, keep: np.ndarray) -> int:
@@ -1903,23 +1945,23 @@ def leave_sfx(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray, b
     for k, p, x, y, w, h in hits or []:
         if k != "sfx" or p < 0.3 or _in_box((x, y, w, h), hits, 0.6, 0.5):
             continue
-        for bx_, by_, bw_, bh_, m_ in boxes:                       # a text box is about the size of its words; a white panel or sky is much bigger
+        for bx_, by_, bw_, bh_, m_ in boxes:  # a text box is about the size of its words; a white panel or sky is much bigger
             if m_ <= max(5 * w * h, 0.02 * H * W) and max(0, min(x + w, bx_ + bw_) - max(x, bx_)) * max(0, min(y + h, by_ + bh_) - max(y, by_)) >= 0.6 * w * h:
                 break
         else:
             k = None
         if k is not None:
             continue
-        g = int(max(60, 0.8 * max(w, h)))                          # whole words go, also the letters that stand out beyond the Japanese
+        g = int(max(60, 0.8 * max(w, h)))  # whole words go, also the letters that stand out beyond the Japanese
         sl = (slice(max(0, y - g), min(H, y + h + g)), slice(max(0, x - g), min(W, x + w + g)))
         bad = any3((out[sl] != C_in[sl])) & ~keep[sl]
         for bx_, by_, bw_, bh_, m_ in boxes:
-            if m_ <= 0.02 * H * W and int(sum_((text_layer[by_:by_ + bh_, bx_:bx_ + bw_] > 0.3))) > 40:      # a bubble next to it keeps its words
+            if m_ <= 0.02 * H * W and int(sum_((text_layer[by_:by_ + bh_, bx_:bx_ + bw_] > 0.3))) > 40:  # a bubble next to it keeps its words
                 bad[max(0, by_ - sl[0].start):max(0, by_ + bh_ - sl[0].start), max(0, bx_ - sl[1].start):max(0, bx_ + bw_ - sl[1].start)] = False
         _, lb_ = labels_(dilate_(bad.astype(np.uint8), np.ones((25, 25), np.uint8)))
         ids_ = np.unique(lb_[max(0, y - sl[0].start):y + h - sl[0].start, max(0, x - sl[1].start):x + w - sl[1].start])
         bad &= np.isin(lb_, ids_[ids_ > 0])
-        if bad.any():                                              # a letter that is only partly in a bubble's (square) frame goes whole, unless it belongs to the bubble's own words
+        if bad.any():  # a letter that is only partly in a bubble's (square) frame goes whole, unless it belongs to the bubble's own words
             df_ = max3(np.abs(out[sl].astype(np.int16) - C_in[sl]))
             nl_, ll_, sl_, _ = components_(((max3(out[sl]) < 140) & (df_ > 60)).astype(np.uint8), connectivity=8)
             tw_ = np.zeros(bad.shape, bool)
@@ -1941,24 +1983,24 @@ def leave_sfx(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray, b
 def drop_half_words(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndarray, ge: np.ndarray, sure=None) -> list:
     """Outside the text boxes: whole words or nothing. Lettering that was laid down with letters cut through goes away again and the page is as it was. Returns the places."""
     H, W = out.shape[:2]
-    put = (max3(out) < 140) & (max3(cv2.absdiff(out, C_in)) > 60)          # new black on the page
+    put = (max3(out) < 140) & (max3(cv2.absdiff(out, C_in)) > 60)  # new black on the page
     if not hits or not put.any():
         return []
     n, grp, sg, _ = components_(dilate_(put.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (41, 41))), connectivity=8)
     back = []
-    cnt = np.bincount(lab_ink[max3(out) < 140], minlength=len(st_ink)).astype(np.float64)       # (an English stroke may lie on an old black one)
+    cnt = np.bincount(lab_ink[max3(out) < 140], minlength=len(st_ink)).astype(np.float64)  # (an English stroke may lie on an old black one)
     for g in range(1, n):
         x, y, w, h = (int(v) for v in sg[g, :4])
         if _in_box((x + 14, y + 14, max(1, w - 28), max(1, h - 28)), hits, 0.5):
-            continue                                              # text boxes have their own check (rescue_bubbles)
+            continue  # text boxes have their own check (rescue_bubbles)
         sl = (slice(y, y + h), slice(x, x + w))
         ids = np.unique(lab_ink[sl][put[sl] & (grp[sl] == g)])
         p_ = put[sl] & (grp[sl] == g)
         if sure is not None and float(mean_(sure[sl][p_])) > 0.5:
-            continue                                              # laid down as whole lines (pale_words, dark_words)
+            continue  # laid down as whole lines (pale_words, dark_words)
         if float(mean_((max3(C_in[sl]) < 130)[grp[sl] == g])) > 0.4:
-            continue                                              # a dark panel (dark_words lays whole labels)
-        there = float(mean_((ge[sl][p_] < 170)))                   # moved lettering does not lie on its place on the English page
+            continue  # a dark panel (dark_words lays whole labels)
+        there = float(mean_((ge[sl][p_] < 170)))  # moved lettering does not lie on its place on the English page
         if tracing() and there < 0.9:
             say("HALF skip", "", (x, y, w, h), round(there, 2))
         if there < 0.9 or sum_(p_) < 60:
@@ -1971,7 +2013,7 @@ def drop_half_words(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndar
         if tracing():
             say("HALF?", "", (x, y, w, h), "there", round(there, 2), "letters", len(ids), "cut", cut)
         if cut >= max(1, 0.12 * len(ids)):
-            P = 200                                               # all that was changed for these words, the wiped Japanese too
+            P = 200  # all that was changed for these words, the wiped Japanese too
             w_ = (slice(max(0, y - P), min(H, y + h + P)), slice(max(0, x - P), min(W, x + w + P)))
             ch = any3((out[w_] != C_in[w_]))
             if sure is not None:
@@ -2068,12 +2110,12 @@ def board_cells(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_la
     done = []
     bs = [[q[2], q[3], q[2] + q[4], q[3] + q[5]] for q in hits or [] if q[0] == "text" and q[1] >= 0.2 and q[4] >= 24 and q[5] >= 24]
     use = []
-    for b in bs:                                                   # only places that stand on black on both pages
+    for b in bs:  # only places that stand on black on both pages
         z = (slice(max(0, b[1] - 6), b[3] + 6), slice(max(0, b[0] - 6), b[2] + 6))
         if float(mean_((mx[z] < 60))) >= 0.45 and float(mean_((ge[z] < 90))) >= 0.4:
             use.append(b)
     again = True
-    while again:                                                   # one list comes in many overlapping places
+    while again:  # one list comes in many overlapping places
         again, res = False, []
         for b in use:
             for q in res:
@@ -2092,7 +2134,7 @@ def board_cells(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_la
         inn = np.zeros(cc.shape[:2], bool)
         inn[max(0, Y0 - oy):Y1 - oy, max(0, X0 - ox):X1 - ox] = True
         bub = np.zeros(cc.shape[:2], bool)
-        for q in hits:                                             # (white bubbles only: the board itself can pass for one)
+        for q in hits:  # (white bubbles only: the board itself can pass for one)
             if q[0] == "bubble" and q[1] >= 0.3 and float(mean_((mx[max(0, q[3]):q[3] + q[5], max(0, q[2]):q[2] + q[4]] < 60))) < 0.4:
                 bub[max(0, q[3] - oy):max(0, q[3] + q[5] - oy), max(0, q[2] - ox):max(0, q[2] + q[4] - ox)] = True
         br = inn & ~bub & (mx[w_] >= 170)
@@ -2102,26 +2144,26 @@ def board_cells(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_la
         if log:
             say("BOARD ink", "", (X0, Y0, X1 - X0, Y1 - Y0), ink.tolist(), round(float(mean_((max3(np.abs(cc - ink)) <= 80)[br])), 2))
         if ink.max() - ink.min() < 90:
-            continue                                               # (white letters: dark_words does those)
+            continue  # (white letters: dark_words does those)
         near = max3(np.abs(cc - ink)) <= 80
         if float(mean_(near[br])) < 0.6:
             continue
         a9, b9 = (near & inn & ~bub).astype(np.uint8), (ge[w_] >= 170).astype(np.uint8)
         if a9.any() and float(mean_(dilate_(b9, np.ones((5, 5), np.uint8))[a9 > 0])) > 0.8 and float(mean_((dilate_(b9, np.ones((5, 5), np.uint8)) > 0)[inn])) < 0.75:
-            continue                                               # the same letters on both pages (a name painted on a train): nothing to put in
+            continue  # the same letters on both pages (a name painted on a train): nothing to put in
         J = _board_rows(near & ~bub)
         J = [q for q in J if inn[(q[1] + q[3]) // 2, (q[0] + q[2]) // 2] or max(0, min(q[2], X1 - ox) - max(q[0], X0 - ox)) > 0 or q[2] - q[0] < 120]
         ew = ge[w_] >= 170
         n, lb, st, _ = components_(ew.astype(np.uint8), connectivity=8)
-        ew = np.isin(lb, [i for i in range(1, n) if st[i, 3] <= 110 and st[i, 2] <= 130 and st[i, 4] >= 0.16 * st[i, 2] * st[i, 3]])      # (no rays)
+        ew = np.isin(lb, [i for i in range(1, n) if st[i, 3] <= 110 and st[i, 2] <= 130 and st[i, 4] >= 0.16 * st[i, 2] * st[i, 3]])  # (no rays)
         E = _board_rows(ew, H_=float(np.median([q[3] - q[1] for q in J])) if J else 0)
         raw = ge[w_] >= 170
         ew = ew.copy()
         cut_, was_ = set(), {}
-        for k_, e in enumerate(E):                                 # a last or first letter that touches a ray had been left out with it
+        for k_, e in enumerate(E):  # a last or first letter that touches a ray had been left out with it
             h_, e0_ = e[3] - e[1], e
             ko_ = np.ones((max(3, int(0.11 * h_)),) * 2, np.uint8)
-            th9_ = lambda m_: morph_(np.pad(m_, 6).astype(np.uint8), cv2.MORPH_OPEN, ko_)[6:-6, 6:-6] > 0       # (a ray is thinner than a letter)
+            th9_ = lambda m_: morph_(np.pad(m_, 6).astype(np.uint8), cv2.MORPH_OPEN, ko_)[6:-6, 6:-6] > 0  # (a ray is thinner than a letter)
             for lf in (False, True):
                 xs_ = nonzero_(th9_(ew[e[1]:e[3], e[0]:e[2]]).any(axis=0))[0]
                 if not len(xs_):
@@ -2158,18 +2200,18 @@ def board_cells(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_la
         if log:
             say("BOARD", "", (X0, Y0, X1 - X0, Y1 - Y0), ink.tolist(), "cells", len(J), "english", len(E), [(e[0] + ox, e[1] + oy, e[2] - e[0], e[3] - e[1]) for e in E][:24], "pairs", len(pairs), "bad", [(q[0] + ox, q[1] + oy, q[2] - q[0], q[3] - q[1]) for q in bad][:6])
         mh_ = float(np.median([q[3] - q[1] for q in J]))
-        bad = [q for q in bad if q[3] - q[1] >= 0.7 * mh_]          # (a heading that the frame cuts through stays as it is)
+        bad = [q for q in bad if q[3] - q[1] >= 0.7 * mh_]  # (a heading that the frame cuts through stays as it is)
         j_ = {}
-        for q, e in pairs:                                         # a name with a gap in it
+        for q, e in pairs:  # a name with a gap in it
             j_[e] = (min(q[0], j_[e][0]), min(q[1], j_[e][1]), max(q[2], j_[e][2]), max(q[3], j_[e][3])) if e in j_ else q
         pairs = [(q, e) for e, q in j_.items()]
         if len(pairs) < 2 or bad or any(q[3] - q[1] > 2.2 * (e[3] - e[1]) for q, e in pairs):
             continue
-        def same_(q, e):                                           # a number is the same on both pages: it stays
+        def same_(q, e):  # a number is the same on both pages: it stays
             if q[2] - q[0] < 0.9 * (q[3] - q[1]):
                 return True
             e = was_.get(e, e)
-            if e[2] - e[0] > 1.33 * (q[2] - q[0]) and abs(e[0] - q[0]) <= 0.5 * (q[3] - q[1]):      # (a ray behind the number)
+            if e[2] - e[0] > 1.33 * (q[2] - q[0]) and abs(e[0] - q[0]) <= 0.5 * (q[3] - q[1]):  # (a ray behind the number)
                 e = (e[0], e[1], e[0] + int(1.02 * (q[2] - q[0])), e[3])
             if not 0.75 <= (q[2] - q[0]) / max(1, e[2] - e[0]) <= 1.33:
                 return False
@@ -2188,7 +2230,6 @@ def board_cells(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_la
         if not pairs or any(e in cut_ for q, e in pairs):
             continue
         stay = [q for q, e in all_ if (q, e) not in pairs]
-        # where each English cell goes: its row is the old row, its left edge (or its middle, in a heading) the old one
         plan, ok = [], True
         for q, e in pairs:
             m = ew[e[1]:e[3], e[0]:e[2]]
@@ -2204,7 +2245,7 @@ def board_cells(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_la
             if (bub & (min3(cc) >= 200))[py:py + a.shape[0], px:px + a.shape[1]].any():
                 ok = False; break
             plan.append((q, a, py, px))
-        for i in range(len(plan)):                                 # two cells may not run into each other
+        for i in range(len(plan)):  # two cells may not run into each other
             for j in range(i):
                 A, B = plan[i], plan[j]
                 if min(A[3] + A[1].shape[1], B[3] + B[1].shape[1]) - max(A[3], B[3]) > -4 and min(A[2] + A[1].shape[0], B[2] + B[1].shape[0]) - max(A[2], B[2]) > 4:
@@ -2221,7 +2262,7 @@ def board_cells(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_la
         for q, a, py, px in plan:
             fld[max(0, min(q[1], py) - 8):max(q[3], py + a.shape[0]) + 8, max(0, min(q[0], px) - 8):max(q[2], px + a.shape[1]) + 8] = True
         jj = _merge9(fld, inn) & ~bub
-        o[jj] = C_in[w_][jj]                                       # what an earlier pass had put there comes off
+        o[jj] = C_in[w_][jj]  # what an earlier pass had put there comes off
         tl[jj] = 0
         dk = mx[w_] < 60
         ground = np.median(cc[inn & dk], axis=0)
@@ -2263,7 +2304,7 @@ def table_cells(out: np.ndarray, C_in: np.ndarray, ge: np.ndarray, alpha: np.nda
         col = [t for t, _ in pairs if abs(t[0] - q[0]) <= 0.06 * q[2] + 6 and abs(t[2] - q[2]) <= 0.08 * q[2] + 6 and abs(t[3] - q[3]) <= 0.35 * q[3]]
         col.sort(key=lambda t: t[1])
         run, best = [], []
-        for t in col:                                              # one directly below the other
+        for t in col:  # one directly below the other
             run = run + [t] if run and 0 < t[1] - run[-1][1] - run[-1][3] <= 14 else [t]
             if q in run and len(run) > len(best):
                 best = list(run)
@@ -2277,7 +2318,7 @@ def table_cells(out: np.ndarray, C_in: np.ndarray, ge: np.ndarray, alpha: np.nda
             continue
         en[en < 0.06] = 0
         n, lb, st, _ = components_((en > 0).astype(np.uint8), connectivity=8)
-        for k in range(1, n):                                      # the cell's own rule at the edge is no lettering
+        for k in range(1, n):  # the cell's own rule at the edge is no lettering
             if st[k, 2] > 0.6 * en.shape[1] or (st[k, 3] <= 4 and (st[k, 1] == 0 or st[k, 1] + st[k, 3] == en.shape[0])) or (st[k, 2] <= 4 and (st[k, 0] == 0 or st[k, 0] + st[k, 2] == en.shape[1])):
                 en[lb == k] = 0
         o = (slice(q[1] + 2, q[1] + q[3] - 2), slice(q[0] + 2, q[0] + q[2] - 2))
@@ -2325,12 +2366,20 @@ def _put_in(dt: np.ndarray, pts, size, want, scales=(1.0, 0.95, 0.9, 0.85, 0.8, 
 
 
 def english_blocks(ge: np.ndarray, C_in: np.ndarray, light: bool = False):
+    """_english_blocks, worked out once a page."""
+    if C_in is _PAGE.get("C") and ge is _PAGE.get("ge"):
+        return _kept(("blocks", bool(light)), lambda: _english_blocks(ge, C_in, light))
+    return _english_blocks(ge, C_in, light)
+
+
+def _english_blocks(ge: np.ndarray, C_in: np.ndarray, light: bool = False):
     """The blocks of English lettering of a page, read off the English page itself: strokes the size of letters that the colour page does not have at that place, standing together on
     plain paper. `light`: white letters on black. Returns (blocks, labels, stats); a block is (x, y, w, h, [stroke numbers])."""
     g = 255 - ge if light else ge
     cd = min3(255 - C_in) < 90 if light else max3(C_in) < 140
     n, l, s, _ = components_((g < 115).astype(np.uint8), connectivity=8)
-    on = np.bincount(l.ravel(), weights=(dilate_(cd.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0).ravel().astype(np.float32), minlength=n) / np.maximum(1, s[:, 4])
+    ld = cv2.bitwise_and(l, l, mask=dilate_(cd.astype(np.uint8), np.ones((5, 5), np.uint8)))
+    on = np.bincount(ld[ld > 0], minlength=n) / np.maximum(1, s[:, 4])
     ok = (s[:, 3] >= 9) & (s[:, 3] <= 150) & (s[:, 2] <= 170) & (s[:, 2] >= 3) & (s[:, 4] >= 26) & (on < 0.8)
     ok[0] = False
     L = ok[l]
@@ -2355,6 +2404,16 @@ def english_blocks(ge: np.ndarray, C_in: np.ndarray, light: bool = False):
 
 
 def letters_there(out: np.ndarray, C_in: np.ndarray, block, l: np.ndarray, light: bool = False):
+    """_letters_there; not worked out again as long as nothing has changed round the block."""
+    kb = _PAGE.get(("blocks", bool(light)))
+    if C_in is not _PAGE.get("C") or kb is None or l is not kb[1]:
+        return _letters_there(out, C_in, block, l, light)
+    x, y, w, h, k = block
+    s = out[max(0, y - 130):y + h + 130, max(0, x - 70):x + w + 70]
+    return _kept(("there", light, x, y, w, h, tuple(k), hashlib.sha1(np.ascontiguousarray(s)).digest()), lambda: _letters_there(out, C_in, block, l, light))
+
+
+def _letters_there(out: np.ndarray, C_in: np.ndarray, block, l: np.ndarray, light: bool = False):
     """How many letters of this block are on the page (it may have been moved, or made smaller): (letters found, row, column, scale) of its best place."""
     H, W = out.shape[:2]
     x, y, w, h, k = block
@@ -2410,7 +2469,7 @@ def whole_labels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, laid=N
             n = len(b[4])
             home = sc == 1.0 and abs(py - b[1]) <= 6 and abs(px - b[0]) <= 6
             state = "full" if got >= n - (n > 10) - (n > 24) or fit > 0.84 and (not home or n <= 4) else "none" if got <= 0.15 * n or not home else "part"
-            if state == "none":                                   # a letter or two that stand alone at their own place
+            if state == "none":  # a letter or two that stand alone at their own place
                 nk = (max3(out[b[1]:b[1] + b[3], b[0]:b[0] + b[2]]) < 150 if not light else min3(out[b[1]:b[1] + b[3], b[0]:b[0] + b[2]]) > 190) & (max3(cv2.absdiff(out[b[1]:b[1] + b[3], b[0]:b[0] + b[2]], C_in[b[1]:b[1] + b[3], b[0]:b[0] + b[2]])) > 40)
                 lq = l[b[1]:b[1] + b[3], b[0]:b[0] + b[2]]
                 alone = sum(float(mean_(nk[lq == v])) > 0.8 for v in b[4])
@@ -2439,9 +2498,9 @@ def whole_labels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, laid=N
             old = said[zz] & ((max3(C_in[zz]) < 130) if not light else (min3(C_in[zz]) > 170)) & (max3(cv2.absdiff(out[zz], C_in[zz])) <= 40) & ~(dilate_(((ge[zz] < 130) if not light else (ge[zz] > 125)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
             whl = said[zz] & ((max3(C_in[zz]) < 130) if not light else (min3(C_in[zz]) > 170)) & ~(dilate_(((ge[zz] < 130) if not light else (ge[zz] > 125)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
             if int(sum_(old)) < max(60, 0.15 * float(sum_(whl))) and (got >= 0.85 * len(k) or len(k) > 8):
-                continue                                          # none of the old lettering is left there: a word short of a letter reads better than Japanese
+                continue  # none of the old lettering is left there: a word short of a letter reads better than Japanese
             if res == "it has its English already" and (got >= 5 and int(sum_(old)) < 0.35 * float(sum_(whl)) or got >= 3 and int(sum_(old)) < 0.05 * float(sum_(whl))):
-                continue                                          # the bubble is lettered; what is missing of the block stands outside it
+                continue  # the bubble is lettered; what is missing of the block stands outside it
             oh_ = out[py:py + h, px:px + w]
             if oh_.shape[:2] != (h, w):
                 oh_ = out[y:y + h, x:x + w]
@@ -2452,12 +2511,11 @@ def whole_labels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, laid=N
             if tracing():
                 say("HAVE", "", (x, y, w, h), [int(st[v, 3]) for v in have], [int(st[v, 3]) for v in miss], int(sum_(old)), int(sum_(whl)))
             if len(have) >= 4 and miss and float(np.median(st[miss, 3])) > 1.3 * float(np.median(st[have, 3])):
-                continue                                          # what is missing is a sound effect in larger letters beside it: another word
-            # it cannot be finished: what was laid goes away again, with the holes it was laid into
+                continue  # what is missing is a sound effect in larger letters beside it: another word
             y0, y1, x0, x1 = max(0, min(y, py) - 60), min(H, max(y + h, py + int(h * sc)) + 60), max(0, min(x, px) - 60), min(W, max(x + w, px + int(w * sc)) + 60)
             s = (slice(y0, y1), slice(x0, x1))
             ch = any3(out[s] != C_in[s])
-            safe = np.zeros(ch.shape, bool)                       # other lettering that is all there keeps its place
+            safe = np.zeros(ch.shape, bool)  # other lettering that is all there keeps its place
             for b2, st2, _, py2, px2, sc2 in info:
                 if st2 == "full":
                     a0, a1, c0, c1 = py2 - 6 - y0, py2 + int(b2[3] * sc2) + 6 - y0, px2 - 6 - x0, px2 + int(b2[2] * sc2) + 6 - x0
@@ -2473,13 +2531,13 @@ def whole_labels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, laid=N
             m = ch & np.isin(lc, ids)
             if keep.size and np.isin(keep, np.unique(lc[(own > 0) & ch])).any() or got > 0.75 * len(k) and any(st2 == "full" and abs(b2[0] - x) < 200 and abs(b2[1] - y) < 200 for b2, st2, *_ in info):
                 say("NOBACK", "", (x, y, w, h), got, len(k)) if tracing() else None
-                continue                                          # it hangs together with lettering that is all there: nothing is torn out of it
+                continue  # it hangs together with lettering that is all there: nothing is torn out of it
             if m.any():
                 nr_ = dilate_(m.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
                 ol_ = np.zeros(m.shape, bool)
                 ol_[zz[0].start - y0:zz[0].start - y0 + old.shape[0], zz[1].start - x0:zz[1].start - x0 + old.shape[1]] = old
                 if int(sum_((ol_ & nr_))) < 60 and len(k) > 8:
-                    continue                                      # the old lettering that stands is another one, further off
+                    continue  # the old lettering that stands is another one, further off
                 out[s][m] = C_in[s][m]
                 back.append((x, y, w, h, "only part of the English fits here, left as it was"))
     return done, back
@@ -2545,7 +2603,6 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
     s = (slice(oy, oy + F.shape[0]), slice(ox, ox + F.shape[1]))
     fh, fw = F.shape
     area = float(sum_(F))
-    # all the English that belongs into this patch
     mine = [q for q in info if q[0][0] + q[0][2] / 2 - ox >= 0 and q[0][1] + q[0][3] / 2 - oy >= 0 and q[0][0] + q[0][2] / 2 - ox < fw and q[0][1] + q[0][3] / 2 - oy < fh
             and F[int(q[0][1] + q[0][3] / 2 - oy), int(q[0][0] + q[0][2] / 2 - ox)]]
     if not any(q[0] is b for q in mine):
@@ -2557,7 +2614,7 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
     ci, oi, gi = C_in[s], out[s], ge[s]
     gg = 255 - gi if light else gi
     far = max3(np.abs(ci.astype(np.int16) - col.astype(np.int16)).astype(np.uint8))
-    if solid < 0.80:                                              # a spiky or a cut one has to have a drawn outline all round
+    if solid < 0.80:  # a spiky or a cut one has to have a drawn outline all round
         edge = (dilate_(F.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~F
         if float(mean_(dilate_(far, np.ones((9, 9), np.uint8))[edge] > 80)) < 0.85:
             return "not a box or a bubble"
@@ -2568,11 +2625,10 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
     ed = dilate_(eb.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     ne, le, se, _ = components_(eb.astype(np.uint8), connectivity=8)
     strong = dilate_((ink & (far > 60)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-    B = np.zeros((fh, fw), np.uint8)                              # where the blocks stand
+    B = np.zeros((fh, fw), np.uint8)  # where the blocks stand
     for q in mine:
         bx, by, bw, bh, bk = q[0]
         B[max(0, by - oy - 34):max(0, by + bh - oy + 34), max(0, bx - ox - 14):max(0, bx + bw - ox + 14)] = 1
-    # a stroke both pages have, all of it both ways, is drawing; every other dark stroke of the English page in here is lettering, every other one of ours is Japanese
     es = np.zeros(ne, bool)
     for v in range(1, ne):
         vx, vy, vw, vh, va = (int(t) for t in se[v])
@@ -2601,7 +2657,7 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
             J[q] |= m
         else:
             art[q] |= m
-    st_j = float(mean_((max3(cv2.absdiff(oi, ci)) <= 40)[J])) if J.any() else 1.0          # how much of the Japanese still stands
+    st_j = float(mean_((max3(cv2.absdiff(oi, ci)) <= 40)[J])) if J.any() else 1.0  # how much of the Japanese still stands
     if state == "none" and st_j < 0.35:
         nk = ((max3(oi) < 150) if not light else (min3(oi) > 190)) & (max3(cv2.absdiff(oi, ci)) > 40) & F
         _, _, sk, _ = components_(nk.astype(np.uint8), connectivity=8)
@@ -2622,14 +2678,12 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
         return "a drawing in it"
     if float(sum_(J)) > 0.42 * area:
         return "only the rim of letters"
-    # a letter that hangs over the edge of the patch would be cut in two
     rim = (dilate_(F.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & ~F
     jt = dilate_(J.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     jc = np.median(ci[J], axis=0)
     over = rim & jt & (max3(np.abs(ci.astype(np.int16) - jc.astype(np.int16)).astype(np.uint8)) <= 40) & ~based
     if sum_(over) > 25:
         return "a Japanese letter reaches over the edge"
-    # nor may the next letter of its column stand outside
     gx0, gx1, gy0, gy1 = max(0, ox - 30), min(W, ox + fw + 30), max(0, oy - 30), min(H, oy + fh + 30)
     big_ = np.zeros((gy1 - gy0, gx1 - gx0), np.uint8)
     big_[oy - gy0:oy - gy0 + fh, ox - gx0:ox - gx0 + fw] = J
@@ -2642,7 +2696,6 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
     for v in range(1, nn):
         if sn[v][4] >= 60 and 12 <= max(sn[v][2], sn[v][3]) <= 80 and min(sn[v][2], sn[v][3]) >= 5 and sum_(nearJ & (ln == v)) > 20:
             return "the next letter stands outside it"
-    # nor may a word of it go on outside
     tx_ = False
     for q in hits or []:
         a0, a1, c0, c1 = max(0, q[3]), min(H, q[3] + q[5]), max(0, q[2]), min(W, q[2] + q[4])
@@ -2674,7 +2727,6 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
             return "a word goes on outside it"
     if not tx_:
         return "a sound effect on the drawing"
-    # the English page has the same patch there
     ep = (gg >= 205)[F & ~ed]
     if len(ep) < 50 or float(mean_(ep)) < 0.85:
         return "other paper on the English page"
@@ -2686,7 +2738,6 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
     ok_ = ~es
     ok_[0] = False
     ok_ &= se[:, 4] >= 5
-    # letters that run into the rim of the patch are cut: the English patch is larger than ours there; its own strokes are read from the whole page then
     Ls = ok_[le] & eb
     if (Ls[0].any() or Ls[-1].any() or Ls[:, 0].any() or Ls[:, -1].any()) or float(sum_(Ls & ~(erode_(F.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0))) > 12:
         whole = set()
@@ -2703,7 +2754,7 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
         uy0, uy1, ux0, ux1 = int(yy_.min()) + oy, int(yy_.max()) + 1 + oy, int(xx_.min()) + ox, int(xx_.max()) + 1 + ox
         U = Ls[uy0 - oy:uy1 - oy, ux0 - ox:ux1 - ox].copy()
     mh_ = float(np.median([st_ for q in mine for st_ in [q[0][3]]])) if not ok_.any() else float(np.median(se[ok_, 3]))
-    for v in range(1, ne):                                        # a letter taken for drawing: the word would come out with a hole
+    for v in range(1, ne):  # a letter taken for drawing: the word would come out with a hole
         if es[v] and 0.6 * mh_ <= se[v][3] <= 1.5 * mh_ and se[v][2] <= 1.6 * mh_ and se[v][4] >= 40:
             cx_, cy_ = se[v][0] + se[v][2] / 2 + ox, se[v][1] + se[v][3] / 2 + oy
             if ux0 - 1.3 * mh_ < cx_ < ux1 + 1.3 * mh_ and uy0 - 1.8 * mh_ < cy_ < uy1 + 1.8 * mh_:
@@ -2740,7 +2791,6 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
         al = cv2.resize(al, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
     ah, aw = min(al.shape[0], fh - ty), min(al.shape[1], fw - tx)
     al = al[:ah, :aw]
-    # colour of the letters: the measured colour of the Japanese ones, when it is one colour and stands out well
     core = ci[J & (erode_(J.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)]
     tone = np.array([255.0] * 3) if light else np.zeros(3)
     if light and len(core) > 60:
@@ -2748,11 +2798,9 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
         if float(mean_(np.abs(core.astype(np.float32) - md).max(1) < 40)) > 0.6 and md.max() - col.max() > 90:
             tone = md
     wipe = (dilate_(J.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0) & F & ~(dilate_(art.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
-    # what was laid here before
     keep_ = oi.copy()
     ch = any3(oi != ci) & F
     oi[ch] = ci[ch]
-    # each letter is filled with the colour of the paper right round it; where that is not one colour (a glow, a shade) nothing is done
     nw_, lw_, sw_, _ = components_(wipe.astype(np.uint8), connectivity=8)
     fill = []
     for v in range(1, nw_):
@@ -2773,7 +2821,6 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
         oi[q][m] = cc_
     t = oi[ty:ty + ah, tx:tx + aw].astype(np.float32)
     oi[ty:ty + ah, tx:tx + aw] = (t * (1 - al[..., None]) + tone[None, None, :] * al[..., None] + 0.5).astype(np.uint8)
-    # every letter has to have arrived, and to stand where the old lettering stood
     ow = np.zeros((fh, fw), np.uint8)
     ow[ty:ty + ah, tx:tx + aw] = 1
     ow = dilate_(ow, np.ones((41, 41), np.uint8)) > 0
@@ -2791,7 +2838,6 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
     if lost or float(mean_(ow[J])) < 0.5:
         oi[...] = keep_
         return "letters would be lost" if lost else "the English stands beside the old lettering"
-    # nor any other old letter in the bay of the patch, however it hangs on its edge
     hl = np.zeros((fh, fw), np.uint8)
     cv2.drawContours(hl, [cv2.convexHull(big + np.array([[E - 1, E - 1]]))], -1, 1, -1)
     hl = (dilate_(hl, np.ones((9, 9), np.uint8)) > 0) & ~wipe & sd
@@ -2800,10 +2846,9 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
     if any(int(t[4]) >= 50 and max(int(t[2]), int(t[3])) >= 10 and min(int(t[2]), int(t[3])) >= 4 for t in sh[1:]):
         oi[...] = keep_
         return "an old letter would be left beside it"
-    # coloured lettering is known by its colour: no stroke of the same one may stand close by
     cj = ci[J]
     sj_ = cj.max(1).astype(np.int16) - cj.min(1)
-    jh_ = np.median(cj[sj_ >= np.percentile(sj_, 65)], axis=0)    # the core of the strokes, not their soft rim
+    jh_ = np.median(cj[sj_ >= np.percentile(sj_, 65)], axis=0)  # the core of the strokes, not their soft rim
     if float(jh_.max() - jh_.min()) > 90:
         jy, jx = np.nonzero(J)
         g_ = int(max(24, 0.8 * max(jy.max() - jy.min(), jx.max() - jx.min())))
@@ -2816,10 +2861,9 @@ def _one_label(out, C_in, ge, hits, said, CL, CH, b, info, l, st_all, light, sta
             if int(t[4]) >= 60 and 14 <= max(int(t[2]), int(t[3])) <= 3 * g_ and min(int(t[2]), int(t[3])) >= 4:
                 m_ = lh == v
                 rm = (dilate_(m_.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) & ~(dilate_(m_.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
-                if rm.any() and float(mean_(min3(C_in[wy, wx])[rm] > 200)) > 0.8:      # it stands on white, like a letter
+                if rm.any() and float(mean_(min3(C_in[wy, wx])[rm] > 200)) > 0.8:  # it stands on white, like a letter
                     oi[...] = keep_
                     return "an old letter would be left beside it"
-    # nothing of the old lettering may stand beside the new one
     mask = np.zeros((fh, fw), np.uint8)
     mask[ty:ty + ah, tx:tx + aw] = al > 0.02
     left = (max3(np.abs(oi.astype(np.int16) - col.astype(np.int16)).astype(np.uint8)) > 60) & (dilate_(mask, np.ones((3, 3), np.uint8)) == 0) & (erode_(np.pad(F, 1).astype(np.uint8), np.ones((7, 7), np.uint8))[1:-1, 1:-1] > 0) & ~(dilate_(art.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
@@ -2869,28 +2913,28 @@ def fill_letters(out: np.ndarray, C_in: np.ndarray, ge: np.ndarray, hits=None) -
                 nd = dilate_(dk[max(0, ty - 2):ty + a.shape[0] + 2, max(0, tx - 2):tx + a.shape[1] + 2].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                 nd = nd[ty - max(0, ty - 2):, tx - max(0, tx - 2):][:a.shape[0], :a.shape[1]]
                 if nd.shape == c.shape and float(mean_(nd[c])) > 0.8:
-                    continue                                      # it is there
+                    continue  # it is there
                 gnd = (max3(out[t]) if light else min3(out[t]))
                 around = dilate_(c.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                 bad = (gnd > 130) if light else (max3(out[t]) < 120)
                 if float(mean_(bad[around])) > 0.30 or (float(np.median(gnd[around])) > 110 if light else float(np.median(gnd[around])) < 110):
-                    continue                                      # something else stands there
+                    continue  # something else stands there
                 t2 = (slice(max(0, ty - 10), ty + a.shape[0] + 10), slice(max(0, tx - 10), tx + a.shape[1] + 10))
                 if int(sum_((max3(C_in[t2]) < 120) & (max3(out[t2]) < 120) & (dilate_((ge[t2] < 140).astype(np.uint8), np.ones((5, 5), np.uint8)) == 0))) > 30:
-                    continue                                      # the old lettering still stands there
+                    continue  # the old lettering still stands there
                 pl = gnd[around & ~c]
                 if not light and len(pl) and float(np.median(min3(out[t])[around & ~c])) < 175:
                     continue
                 if len(pl) < 12 or np.percentile(pl, 85) - np.percentile(pl, 15) > 40:
-                    continue                                      # not plain paper
+                    continue  # not plain paper
                 t3 = (slice(max(0, ty - 12), ty + a.shape[0] + 12), slice(max(0, tx - 12), tx + a.shape[1] + 12))
                 fr = dilate_(((g[t3] < 140) | (dk[t3])).astype(np.uint8), np.ones((5, 5), np.uint8)) == 0
                 pc = np.median(out[t][around & ~c].reshape(-1, 3), axis=0)
                 if int(sum_(fr)) > 40 and float(mean_(max3(np.abs(out[t3].astype(np.int16) - pc.astype(np.int16)).astype(np.uint8))[fr] > 45)) > 0.45:
-                    continue                                      # a light spot in the drawing, no paper
+                    continue  # a light spot in the drawing, no paper
                 jobs.append((t, a))
             if not jobs or got + len(jobs) < n - (n > 12):
-                continue                                          # the word would not be whole with them either
+                continue  # the word would not be whole with them either
             for t, a in jobs:
                 o = out[t].astype(np.float32)
                 out[t] = (o * (1 - a[..., None]) + (255.0 if light else 0.0) * a[..., None] + 0.5).astype(np.uint8)
@@ -2908,7 +2952,7 @@ def no_mixture(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, undo: bo
     diff = max3(cv2.absdiff(out, C_in)) > 40
     ed = dilate_((ge < 130).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     part = []
-    whole = []                                                    # English that is all there is never taken away again
+    whole = []  # English that is all there is never taken away again
     for light in (False, True):
         blocks, lb, _ = english_blocks(ge, C_in, light)
         for b in blocks:
@@ -2928,7 +2972,6 @@ def no_mixture(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, undo: bo
         if not diff[s].any():
             continue
         lum = min3(c)
-        # the Japanese strokes: what differs clearly from the paper right round them and is not on the English page
         bg = cv2.medianBlur(c, 5)
         bg = cv2.resize(cv2.medianBlur(cv2.resize(bg, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA), 15), (c.shape[1], c.shape[0]), interpolation=cv2.INTER_LINEAR)
         ink = max3(cv2.absdiff(c, bg)) > 70
@@ -2943,25 +2986,24 @@ def no_mixture(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, undo: bo
         if ok.sum() < 2:
             continue
         tot = float(a[ok].sum())
-        stand = ok & (chg < 0.2)                                  # letters that still stand there as they were
+        stand = ok & (chg < 0.2)  # letters that still stand there as they were
         S = float(a[stand].sum())
         same = max3(cv2.absdiff(o, c)) <= 40
         fresh = dilate_(((max3(o) < 150) & ~same | (min3(o) > 190) & ~same & (lum < 110)).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-        rag = ok[l] & ~stand[l] & same & ~fresh & ~ed[s]                   # pieces of letters that were cut
+        rag = ok[l] & ~stand[l] & same & ~fresh & ~ed[s]  # pieces of letters that were cut
         nr, lr_, sr_, _ = components_(rag.astype(np.uint8), connectivity=8)
         cut = float(sum(int(v[4]) for v in sr_[1:] if v[4] >= 14))
         laid = float(sum_(((min3(o) < 150) & ~same & ed[s])))
         wf = 1.0 - (S + cut) / max(1.0, tot)
         if S + cut < 30 or wf < 0.08:
             continue
-        # a little of it left beside the new lettering: wiped, when it stands on plain paper
         if (S + cut) < 0.45 * tot and laid > 60:
             hue = np.bincount(l.ravel(), weights=(max3(c).astype(np.float32) - lum).ravel(), minlength=n) / np.maximum(a, 1)
             if float(np.median(hue[ok])) > 60:
-                stand = stand & (hue > 30)                        # black strokes among coloured letters: the outline of the bubble
+                stand = stand & (hue > 30)  # black strokes among coloured letters: the outline of the bubble
             rest = np.zeros(ink.shape, np.uint8)
             rest[(stand & (eng < 0.35) & (st[:, 0] > 1) & (st[:, 1] > 1) & (st[:, 0] + st[:, 2] < ink.shape[1] - 1) & (st[:, 1] + st[:, 3] < ink.shape[0] - 1))[l]] = 1
-            thin = lambda t: max(int(t[2]), int(t[3])) >= 40 and min(int(t[2]), int(t[3])) <= 8      # a ruled line of the page is no letter
+            thin = lambda t: max(int(t[2]), int(t[3])) >= 40 and min(int(t[2]), int(t[3])) <= 8  # a ruled line of the page is no letter
             for v in np.nonzero(stand)[0]:
                 if thin(st[v]):
                     rest[l == v] = 0
@@ -2971,7 +3013,7 @@ def no_mixture(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, undo: bo
                 if sr_[v][4] >= 6 and not thin(sr_[v]):
                     rest[lr_ == v] = 1
             grow = (dilate_(rest, np.ones((7, 7), np.uint8)) > 0) & ~(dilate_((~same & (max3(o) < 170)).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
-            grow &= ~(dilate_(((max3(o) < 170) & (dilate_(rest, np.ones((3, 3), np.uint8)) == 0)).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)      # outlines and drawing beside it stay whole
+            grow &= ~(dilate_(((max3(o) < 170) & (dilate_(rest, np.ones((3, 3), np.uint8)) == 0)).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)  # outlines and drawing beside it stay whole
             nw, lw, sw, _ = components_(grow.astype(np.uint8), connectivity=8)
             fine, jobs = True, []
             for v in range(1, nw):
@@ -2997,12 +3039,11 @@ def no_mixture(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, undo: bo
         if not undo or laid > 60 and not any(min(x1, b[2]) > max(x0, b[0]) and min(y1, b[3]) > max(y0, b[1]) for b in part):
             continue
         if S + cut < 0.12 * tot or any(min(x1, b[2]) - max(x0, b[0]) > 0.4 * min(x1 - x0, b[2] - b[0]) and min(y1, b[3]) - max(y0, b[1]) > 0.4 * min(y1 - y0, b[3] - b[1]) for b in whole):
-            continue                                              # specks: not worth tearing up the lettering
+            continue  # specks: not worth tearing up the lettering
         if q[0] == "sfx" and laid < max(60, 0.1 * tot) and S + cut > 0.7 * tot:
-            continue                                              # a sound effect that stays; what changed there belongs to a bubble it runs into
+            continue  # a sound effect that stays; what changed there belongs to a bubble it runs into
         if tracing():
             say("MIX?", "", q[0], (x0, y0, x1 - x0, y1 - y0), "stands %.0f cut %.0f of %.0f laid %.0f" % (S, cut, tot, laid))
-        # what hangs together with it
         P = 60
         w = (slice(max(0, y0 - P), min(H, y1 + P)), slice(max(0, x0 - P), min(W, x1 + P)))
         ch = any3(out[w] != C_in[w])
@@ -3015,10 +3056,9 @@ def no_mixture(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, undo: bo
         for v in ids:
             z = ch & (lc == v)
             if float(sum_(z & ins)) < 0.30 * float(sum_(z)):
-                spoil = True                                      # most of that change belongs to something beside it
+                spoil = True  # most of that change belongs to something beside it
                 continue
             m |= z
-        # another text that is all done may not be torn open by this
         for p in hits:
             if p is q or p[0] == "bubble" or p[1] < 0.3:
                 continue
@@ -3072,7 +3112,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             no("ticks, no letters")
             continue
         k0 = list(k)
-        for b2 in bl:                                             # all the English of this text, not one line of it
+        for b2 in bl:  # all the English of this text, not one line of it
             if b2 is b:
                 continue
             cx, cy = b2[0] + b2[2] / 2, b2[1] + b2[3] / 2
@@ -3099,7 +3139,6 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
                 bx[max(0, q[3] - Y0 - 6):q[3] + q[5] - Y0 + 6, max(0, q[2] - X0 - 6):q[2] + q[4] - X0 + 6] = True
         if not bx.any():
             continue
-        # the paper
         px = c[bx & (c.min(2) > 170)]
         if len(px) < 0.3 * int(sum_(bx)):
             no("no light paper")
@@ -3111,10 +3150,9 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         ink = off > 55
         hgt = float(np.median(st[k, 3]))
         ei = g < 185
-        nl, ls, ss, _ = components_(ei.astype(np.uint8), connectivity=8)      # faint handwriting too
+        nl, ls, ss, _ = components_(ei.astype(np.uint8), connectivity=8)  # faint handwriting too
         L = np.isin(lab, k)
         bl_ = dilate_(bx.astype(np.uint8), np.ones((31, 31), np.uint8)) > 0
-        # coloured letters are known by their colour (the lines of the drawing are black), black ones by not being on the English page
         sat = c.max(2) - c.min(2)
         cand = bx & ink & (sat > 70)
         hue = False
@@ -3132,7 +3170,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             vj = pap.astype(np.float32) - jc.astype(np.float32)
             nj = float(np.linalg.norm(vj)) + 1e-6
             vv = pap.astype(np.float32)[None, None] - c.astype(np.float32)
-            pj = (vv @ (vj / nj)).astype(np.float32)              # how far from the paper towards the colour of the letters, and how far off that way
+            pj = (vv @ (vj / nj)).astype(np.float32)  # how far from the paper towards the colour of the letters, and how far off that way
             pp = np.sqrt(np.maximum((vv * vv).sum(2) - pj * pj, 0))
             tone = (pp <= np.maximum(16.0, 0.26 * pj)) & (pj > 14) & (pj < 1.3 * nj)
             like = ink & (sat > 45) & (np.abs(c - jc[None, None].astype(np.int16)).max(2) <= 85) | ink & tone & (pj > 0.5 * nj)
@@ -3140,7 +3178,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             hue = int(sum_(like & bx)) >= 0.6 * int(sum_(cand)) and int(sum_(dark)) < 0.5 * int(sum_(like & bx))
         J = like if hue else ink & ~nd
         whole = np.zeros((fh, fw), bool)
-        if not hue:                                               # black letters that stand free are taken whole, also where an English stroke happens to run the same way
+        if not hue:  # black letters that stand free are taken whole, also where an English stroke happens to run the same way
             ni, li, si, _ = components_(ink.astype(np.uint8), connectivity=8)
             ib = np.bincount(li[dilate_(bx.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0], minlength=ni) / np.maximum(1, si[:, 4])
             en = np.bincount(li.ravel(), weights=(dilate_(ei.astype(np.uint8), k3) > 0).ravel().astype(np.float32), minlength=ni) / np.maximum(1, si[:, 4])
@@ -3150,7 +3188,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
                 if v == 0:
                     continue
                 if max(si[v, 2], si[v, 3]) > 45 and max(si[v, 2], si[v, 3]) > 5 * min(si[v, 2], si[v, 3]) and float(mean_(ie7[li == v])) > 0.5:
-                    continue                                      # a line that both pages have, a little shifted
+                    continue  # a line that both pages have, a little shifted
                 w_ = (slice(max(0, si[v, 1] - 2), si[v, 1] + si[v, 3] + 2), slice(max(0, si[v, 0] - 2), si[v, 0] + si[v, 2] + 2))
                 same = ei[w_] & (dilate_((li[w_] == v).astype(np.uint8), k5) > 0)
                 if en[v] < 0.85 or int(sum_(ei[w_] & ~ie[w_])) > 0.2 * int(si[v, 4]) or int(sum_(same)) < 0.6 * int(si[v, 4]):
@@ -3168,9 +3206,9 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         ok = (inb >= 0.6) & (sj[:, 4] >= 8) & (hue | (np.bincount(lj[whole], minlength=n) > 0.5 * sj[:, 4]) | (thick >= 1.6) | (sj[:, 4] < 60))
         ok[0] = False
         blk = dilate_(((c.max(2) < 120) & ~J).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-        jnear = dilate_((J & ~blk).astype(np.uint8), k5) > 0      # (nor do its neighbours)
+        jnear = dilate_((J & ~blk).astype(np.uint8), k5) > 0  # (nor do its neighbours)
         raw = np.ones(n, np.float32)
-        plain = np.ones(n, np.float32)                            # a letter stands on the paper, a piece of the drawing among other colours
+        plain = np.ones(n, np.float32)  # a letter stands on the paper, a piece of the drawing among other colours
         for v in np.nonzero(((sj[:, 4] >= 30) & (inb > 0.05)) | ok)[0]:
             if v == 0:
                 continue
@@ -3178,7 +3216,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             m = lj[w_] == v
             rg = (dilate_(m.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0) & ~(dilate_(m.astype(np.uint8), k5) > 0)
             rw_ = float(mean_(off[w_][rg & ~jnear[w_]] <= 26)) if (rg & ~jnear[w_]).any() else 1.0
-            rg &= ~blk[w_] & ~jnear[w_]                          # (a line it touches does not count, nor do its neighbours)
+            rg &= ~blk[w_] & ~jnear[w_]  # (a line it touches does not count, nor do its neighbours)
             plain[v] = float(mean_(off[w_][rg] <= 26)) if rg.any() else 1.0
             raw[v] = rw_
             if rw_ < 0.25:
@@ -3188,13 +3226,12 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         if not big.any():
             no("nothing to take away")
             continue
-        # the patch of paper they stand on: all that can be reached from them without crossing a line
         way = ((off <= 40) | ok[lj] | tone & (dilate_(ok[lj].astype(np.uint8), k7) > 0)) & (dilate_(bx.astype(np.uint8), np.ones((81, 81), np.uint8)) > 0)
         nw_, lw, _, _ = components_(way.astype(np.uint8), connectivity=4)
         bw = np.bincount(lw[big[lj]], minlength=nw_)
         bw[0] = 0
         room = np.isin(lw, np.nonzero(bw > 0.03 * bw.sum())[0])
-        if len(k) > len(k0):                                      # (only what stands on the same paper)
+        if len(k) > len(k0):  # (only what stands on the same paper)
             rk_ = dilate_(room.astype(np.uint8), k3) > 0
             k = [v for v in k if v in k0 or float(mean_(rk_[lab == v])) > 0.6 and float(mean_(chg[s][lab == v])) < 0.6]
             L = np.isin(lab, k)
@@ -3204,8 +3241,8 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         inr = np.bincount(lj[dilate_(room.astype(np.uint8), k7) > 0], minlength=n) / np.maximum(1, sj[:, 4])
         for v in np.nonzero(ok & (sj[:, 2] * sj[:, 3] > 5000) & (sj[:, 4] < 0.16 * sj[:, 2] * sj[:, 3]))[0]:
             if int(sum_(ok & (sj[:, 0] > sj[v, 0]) & (sj[:, 1] > sj[v, 1]) & (sj[:, 0] + sj[:, 2] < sj[v, 0] + sj[v, 2]) & (sj[:, 1] + sj[:, 3] < sj[v, 1] + sj[v, 3]))) >= 2 or ~hue and float(mean_(nd[lj == v])) > 0.3:
-                ok[v] = big[v] = False                            # a frame round the letters
-        if hue:                                                   # the rest of them, a little out of the box
+                ok[v] = big[v] = False  # a frame round the letters
+        if hue:  # the rest of them, a little out of the box
             ok |= (inr > 0.5) & ((plain > 0.6) | (plain > 0.3) & (sj[:, 4] < 400)) & (np.bincount(lj[dilate_(big[lj].astype(np.uint8), np.ones((41, 41), np.uint8)) > 0], minlength=n) > 0.5 * sj[:, 4]) & (sj[:, 4] >= 8)
             ok[0] = False
         ok &= inr > 0.5
@@ -3215,7 +3252,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         if not big.any() or int(sj[bad, 4].sum()) > 0.15 * int(sj[big, 4].sum()):
             no("the letters run out of the place")
             continue
-        if hue:                                                   # and what stands between them in the same colour
+        if hue:  # and what stands between them in the same colour
             hv = np.zeros((fh, fw), np.uint8)
             cv2.fillConvexPoly(hv, cv2.convexHull(np.argwhere(ok[lj])[:, ::-1].astype(np.int32)), 1)
             hv = dilate_(hv, k5) > 0
@@ -3252,7 +3289,6 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             no("paper not plain %.2f" % fr)
             continue
         wipe = J | (dilate_(J.astype(np.uint8), k7) > 0) & (off > 6) & (tone & ~(dilate_((blk0 & line).astype(np.uint8), k3) > 0) | ~lin3) & ~line & (off < (255 if hue else 140))
-        # the dots and crumbs of the letters go with them, where they stand on the bare paper
         nearj = dilate_(J.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
         J8 = (off > 12) & ~wipe & ~line & nearj & room & ((tone if hue else ~nd & (off < 120)))
         nr, lr, sr, _ = components_(J8.astype(np.uint8), connectivity=8)
@@ -3262,9 +3298,9 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
                 rg = (dilate_(m.astype(np.uint8), k7) > 0) & ~m & ~wipe
                 if not rg.any() or float(mean_(off[rg] <= 14)) > 0.85:
                     wipe |= dilate_(m.astype(np.uint8), k3) > 0
-        wipe &= ~line & ~(nd & (c.max(2) < 150) & ~J0)          # the dark line both pages have stays
+        wipe &= ~line & ~(nd & (c.max(2) < 150) & ~J0)  # the dark line both pages have stays
         stay = int(sum_(like & room & nearj & ~wipe & ~lin9)) if hue else 0
-        stay += int(sum_((off > 40) & (c.max(2) > 130) & (dilate_(J.astype(np.uint8), k7) > 0) & ~wipe & ~lin9))      # the filling of two-coloured letters
+        stay += int(sum_((off > 40) & (c.max(2) > 130) & (dilate_(J.astype(np.uint8), k7) > 0) & ~wipe & ~lin9))  # the filling of two-coloured letters
         if hue and int(sum_((sat > 60) & (off > 40) & (c.max(2) > 130) & ~tone & ~wipe & (dilate_(J.astype(np.uint8), k7) > 0))) > 0.3 * int(sum_(J)):
             no("letters of two colours")
             continue
@@ -3277,7 +3313,6 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         if f2 < 0.9:
             no("a white edge round the letters, no paper %.2f" % f2)
             continue
-        # what is wiped lies where the Japanese text is, and little of it is line work that both pages share
         far_ = float(mean_(~(dilate_(bx.astype(np.uint8), np.ones((31, 31), np.uint8)) > 0)[J]))
         art_ = float(mean_((dilate_((ei & ~nw[ls]).astype(np.uint8), k3) > 0)[J]))
         old_ = float(mean_(chg[s][J]))
@@ -3314,7 +3349,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             no("a Japanese letter would be left %d of %d" % (stay, int(sum_(J))))
             continue
         new_o = o.copy()
-        if chg[s].any():                                          # scraps an earlier step left at this very place: as on the Japanese page first
+        if chg[s].any():  # scraps an earlier step left at this very place: as on the Japanese page first
             jy, jx = np.nonzero(J)
             bx0, by0, bx1, by1 = min(int(jx.min()), x - X0) - 24, min(int(jy.min()), y - Y0) - 24, max(int(jx.max()), x + w - X0) + 24, max(int(jy.max()), y + h - Y0) + 24
             nx_, lx_, sx_, _ = components_(dilate_(chg[s].astype(np.uint8), k5), connectivity=8)
@@ -3326,7 +3361,6 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             new_o[fit_[lx_]] = C_in[s][fit_[lx_]]
         new_o[wipe] = pap.astype(np.uint8)
         lft = np.abs(new_o.astype(np.int16) - pap[None, None].astype(np.int16)).max(2)
-        # a sound effect has to stand in a bubble or a box of its own
         yy, xx = np.nonzero(J)
         jb = (int(xx.min()), int(yy.min()), int(xx.max() - xx.min() + 1), int(yy.max() - yy.min() + 1))
         de = cv2.distanceTransform(L.astype(np.uint8), cv2.DIST_L2, 3)
@@ -3344,7 +3378,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             wd[oy:oy + fh, ox:ox + fw] = new_o
             pw = (np.abs(wd.astype(np.int16) - pap[None, None].astype(np.int16)).max(2) <= 30).astype(np.uint8)
             verdict = "a sound effect on the drawing"
-            for kk in (5,) if ps > pt + 0.25 else (5, 9, 13, 19):                             # a burst has gaps in its line
+            for kk in (5,) if ps > pt + 0.25 else (5, 9, 13, 19):  # a burst has gaps in its line
                 pe = erode_(pw, np.ones((kk, kk), np.uint8))
                 nz, lz, sz, _ = components_(pe, connectivity=4)
                 v = lz[oy:oy + fh, ox:ox + fw][J]
@@ -3368,7 +3402,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
                     break
                 verdict = "more of the Japanese stands in the bubble" if far > 60 else ""
                 break
-            if not verdict:                                       # nothing outside of the bubble is touched
+            if not verdict:  # nothing outside of the bubble is touched
                 cs_, _ = cv2.findContours(np.pad(m, 20), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
                 bb = np.zeros((m.shape[0] + 40, m.shape[1] + 40), np.uint8)
                 cv2.drawContours(bb, cs_, -1, 1, -1)
@@ -3382,7 +3416,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
                 new_o[out_b] = o[out_b]
                 wipe = wipe & ~out_b
                 lft = np.abs(new_o.astype(np.int16) - pap[None, None].astype(np.int16)).max(2)
-            if verdict == "a sound effect on the drawing" and float(pap.min()) >= 243 and pt >= 0.3 and ps <= pt + 0.25:      # a burst that is open somewhere: a line all round the letters, close by, on white
+            if verdict == "a sound effect on the drawing" and float(pap.min()) >= 243 and pt >= 0.3 and ps <= pt + 0.25:  # a burst that is open somewhere: a line all round the letters, close by, on white
                 hull = cv2.convexHull(np.argwhere(J)[:, ::-1].astype(np.int32))[:, 0]
                 cen = hull.mean(0)
                 per = np.concatenate([np.linspace(hull[i], hull[(i + 1) % len(hull)], 9)[:-1] for i in range(len(hull))])
@@ -3403,10 +3437,8 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             if verdict:
                 no(verdict)
                 continue
-        # the English letters with their dots and commas
         nb = cv2.morphologyEx(np.pad(L.astype(np.uint8), 30), cv2.MORPH_CLOSE, np.ones((41, 41), np.uint8))[30:-30, 30:-30] > 0
         nb = dilate_(nb.astype(np.uint8), np.ones((13, 13), np.uint8)) > 0
-        # what the English page has there and the drawing has not: whole letters, also where one of them touches the line
         oth = (lft > 55) & ~((dilate_(J.astype(np.uint8), k7) > 0) & tone)
         od = dilate_(oth.astype(np.uint8), k5) > 0
         rm_ = dilate_(room.astype(np.uint8), k5) > 0
@@ -3420,7 +3452,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         good[0] = False
         L = (good & (in_ > 0.85))[lf]
         free = ~(dilate_(oth.astype(np.uint8), k3) > 0)
-        for _ in range(6):                                        # and the faint ones of the same text: from letter to letter, never across a line
+        for _ in range(6):  # and the faint ones of the same text: from letter to letter, never across a line
             g_ = L.astype(np.uint8)
             for _s in range(max(4, int(0.45 * hgt))):
                 g_ = dilate_(g_, k3) & free
@@ -3430,7 +3462,6 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             if int(sum_(L2)) == int(sum_(L)):
                 break
             L = L2
-        # whatever else of the English stands on this paper where the text is: a line of its own, the dots
         ly_, lx__ = np.nonzero(L)
         zone_ = bx.copy()
         if len(ly_):
@@ -3438,7 +3469,7 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             zone_[max(0, int(ly_.min()) - int(1.3 * hgt)):int(ly_.max()) + int(1.6 * hgt), max(0, int(lx__.min())):int(lx__.max())] = True
         zin = np.bincount(lf[zone_ & (dilate_(room.astype(np.uint8), k3) > 0)], minlength=nf) / np.maximum(1, sf[:, 4])
         L |= (good & (zin > 0.85) & (sf[:, 4] >= 12) & (tf >= 1.3))[lf]
-        for _ in range(2):                                        # back to the line where a letter touches it
+        for _ in range(2):  # back to the line where a letter touches it
             L = (dilate_(L.astype(np.uint8), k3) > 0) & ei & free | L
         nb = nb | (dilate_(L.astype(np.uint8), k7) > 0)
         kept = float(mean_((dilate_(L.astype(np.uint8), k3) > 0)[np.isin(lab, k)]))
@@ -3450,7 +3481,6 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         if kept < 0.8 or int(sum_(lost)) > max(40, 0.04 * int(sum_(L))):
             no("a letter of the English runs into the drawing %.2f %d" % (kept, int(sum_(lost))))
             continue
-        # every letter whole, and none of the same text left out because it stands on the drawing
         dl = dilate_(((c.max(2) < 120) & ~wipe).astype(np.uint8), k5) > 0
         cd = np.bincount(ls.ravel(), weights=dl.ravel().astype(np.float32), minlength=nl) / np.maximum(1, ss[:, 4])
         fo = np.zeros(nl, np.float32)
@@ -3470,12 +3500,11 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
         a0, a1, b0, b1 = int(yy.min()), int(yy.max()) + 1, int(xx.min()), int(xx.max()) + 1
         A = al[a0:a1, b0:b1]
         wall = lft > 30
-        # keep out of what stands round it in the whole window, letters of other places too
         dw = cv2.distanceTransform((~np.pad(wall, 1, constant_values=True)).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
         R = None
         hm = A > 0.4
         if a0 >= 0 and float(mean_(wall[a0:a1, b0:b1][hm])) <= (0.04 if sfx and pt >= 0.8 else 0.03) and int(sum_(wall[a0:a1, b0:b1] & hm)) < (max(60, 0.03 * int(sum_(hm))) if sfx and pt >= 0.8 else 60):
-            R = (0.0, a0, b0, A, 1.0)                             # its own place is free
+            R = (0.0, a0, b0, A, 1.0)  # its own place is free
         for sc in () if R else (1.0,):
             T = A if sc == 1.0 else cv2.resize(A, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
             py, px_ = np.nonzero(T > 0.4)
@@ -3500,7 +3529,6 @@ def by_difference(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray) -> li
             no("the English does not fit")
             continue
         _, ty, tx, T, sc = R
-        # it has to come to lie where the Japanese stood
         if abs(tx + T.shape[1] / 2 - jb[0] - jb[2] / 2) > 0.5 * max(jb[2], T.shape[1]) or abs(ty + T.shape[0] / 2 - jb[1] - jb[3] / 2) > 0.5 * max(jb[3], T.shape[0]):
             no("it stands beside the Japanese")
             continue
@@ -3524,7 +3552,7 @@ def still_left(out: np.ndarray, C_in: np.ndarray, ge: np.ndarray, left) -> list:
         if c.size == 0 or w * h < 40:
             continue
         if any(max(0, min(x + w, a[0] + a[2]) - max(x, a[0])) * max(0, min(y + h, a[1] + a[3]) - max(y, a[1])) > 0.7 * max(w * h, a[2] * a[3]) for a in seen):
-            continue                                              # said already
+            continue  # said already
         dk = max3(c) < 130
         sat = (max3(c).astype(np.int16) - min3(c)) > 90
         chg = max3(cv2.absdiff(out[s], c)) > 60
@@ -3540,6 +3568,923 @@ def still_left(out: np.ndarray, C_in: np.ndarray, ge: np.ndarray, left) -> list:
         seen.append((x, y, w, h))
         keep.append(q)
     return keep
+
+
+def give_back_ground(out: np.ndarray, C_in: np.ndarray, hits) -> int:
+    """The last step: plain pale ground of the colour page that a wipe turned white gets its own colour back (the page's own pixels; the
+    letters on it stay), and a white patch at the edge of the page where no lettering was found is taken out again."""
+    H, W = out.shape[:2]
+    if C_in.shape != out.shape:
+        return 0
+    S = 2
+    sz = (W // S, H // S)
+    c, o = cv2.resize(C_in, sz, interpolation=cv2.INTER_AREA), cv2.resize(out, sz, interpolation=cv2.INTER_AREA)
+    k3, k5 = np.ones((3, 3), np.uint8), np.ones((5, 5), np.uint8)
+    flat = cv2.morphologyEx(cv2.medianBlur(c, 5), cv2.MORPH_GRADIENT, k5).max(axis=2) <= 14  # no stroke, no edge of the drawing
+    flat = cv2.morphologyEx(flat.astype(np.uint8), cv2.MORPH_OPEN, k5)
+    diff = np.abs(c.astype(np.int16) - o).max(axis=2) > 24
+    fixed = 0
+    n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(diff.astype(np.uint8), k3), connectivity=8)
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        if a < 60 or not (x <= 1 or y <= 1 or x + w >= sz[0] - 1 or y + h >= sz[1] - 1) or w * h > 0.03 * sz[0] * sz[1]:
+            continue
+        if any(q[2] < (x + w + 8) * S and q[2] + q[4] > (x - 8) * S and q[3] < (y + h + 8) * S and q[3] + q[5] > (y - 8) * S for q in hits or []):
+            continue
+        m = lab[y:y + h, x:x + w] == i
+        if float(np.mean(flat[y:y + h, x:x + w][m])) < 0.9:
+            continue
+        s_ = (slice(max(0, y * S - 4), (y + h) * S + 4), slice(max(0, x * S - 4), (x + w) * S + 4))
+        out[s_] = C_in[s_]
+        fixed += a
+    cm, om = c.min(axis=2).astype(np.int16), o.min(axis=2).astype(np.int16)
+    pale = (flat > 0) & (cm >= 185)
+    even = cv2.morphologyEx(cv2.medianBlur(o, 5), cv2.MORPH_GRADIENT, k3).max(axis=2) <= 14  # bare ground in the result too
+    dif = np.abs(c.astype(np.int16) - o).max(axis=2)
+    m = (pale & even & (om >= 200) & (dif >= 2)).astype(np.uint8)
+    seed = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
+    if not seed.any():
+        return fixed
+    n, lab, st, _ = cv2.connectedComponentsWithStats(seed, connectivity=8)
+    keep = np.zeros(n, np.uint8)
+    for i in range(1, n):
+        z = lab == i
+        keep[i] = st[i, 4] >= 150 and float(np.percentile(dif[z], 90)) >= 6
+    seed = keep[lab]
+    if not seed.any():
+        return fixed
+    kn = pale.astype(np.float32)
+    bg, todo = c.astype(np.float32), ~pale
+    for r_ in (7, 15, 31):
+        w_ = cv2.blur(kn, (r_, r_))
+        v_ = cv2.blur(c.astype(np.float32) * kn[..., None], (r_, r_))
+        z = todo & (w_ > 0.12)
+        bg[z] = (v_ / np.maximum(w_, 1e-6)[..., None])[z]
+        todo &= ~z
+    el = lambda q_: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (q_, q_))  # noqa: E731
+    top = cv2.morphologyEx(o, cv2.MORPH_CLOSE, el(15)).astype(np.float32)  # the ground that lies there now, seen through the letters
+    line = cv2.dilate(((om < 170) & (cm < 170)).astype(np.uint8), k3) > 0
+    free = ~line & ~todo & (top.min(axis=2) >= 200) & (np.abs(top - bg).max(axis=2) <= 60)
+    zone = seed.copy()
+    for _ in range(12):
+        z = cv2.dilate(zone, k5) & free.astype(np.uint8)
+        if np.array_equal(z, zone):
+            break
+        zone = z
+    a = cv2.resize(cv2.blur((zone > 0).astype(np.float32), (3, 3)) * (zone > 0), (W, H), interpolation=cv2.INTER_LINEAR)
+    ys, xs = np.nonzero(a.max(axis=1) > 0)[0], np.nonzero(a.max(axis=0) > 0)[0]
+    if not len(ys):
+        return fixed
+    q = (slice(int(ys[0]), int(ys[-1]) + 1), slice(int(xs[0]), int(xs[-1]) + 1))
+    a, u = a[q][..., None], out[q].astype(np.float32)
+    bg, top = (cv2.resize(t_, (W, H), interpolation=cv2.INTER_LINEAR)[q] for t_ in (bg, top))
+    px = (cv2.resize(cv2.erode((pale & ~(cv2.dilate((om < 200).astype(np.uint8), k5) > 0)).astype(np.uint8), k3), (W, H), interpolation=cv2.INTER_NEAREST) > 0)[q][..., None]
+    rel = u / np.maximum(top, 1.0)
+    new = np.where(px, C_in[q], bg * np.where(rel > 0.93, 1.0, rel))  # the page's own pixels where it was bare, else its ground under the letters
+    out[q] = (u * (1 - a) + new * a + 0.5).clip(0, 255).astype(np.uint8)
+    return fixed + int(np.count_nonzero(a > 0.5))
+
+
+NOW_ENGLISH = "now English (one colour all round it) - please look"
+NOW_WHITE = "now English (white where the Japanese was, not coloured in) - please look"
+
+
+def near_(m: np.ndarray, r: float) -> np.ndarray:
+    """All that lies within r pixels of the mask."""
+    if not m.any():
+        return np.zeros(m.shape, bool)
+    return cv2.distanceTransform((~m.astype(bool)).astype(np.uint8), cv2.DIST_L2, 5) <= r
+
+
+def one_colour(out: np.ndarray, C_in: np.ndarray, ge: np.ndarray, left, hits) -> tuple:
+    """Captions on the drawing that stayed Japanese - only where ONE colour lies all the way round every character and its white edge: that same colour
+    goes over them (the page's own pixels from right beside them) and the English comes from the scan. Anything else stays as it is: another colour
+    beside one character, a pattern, something of the drawing under it, an English letter that cannot be had whole, a sound effect.
+    Returns (places done, why the others were not)."""
+    H, W = ge.shape
+    boxes = [[int(q[0]), int(q[1]), int(q[0] + q[2]), int(q[1] + q[3])] for q in left]
+    go = True
+    while go:  # the columns of one caption
+        go = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                if a[0] - 40 < b[2] and b[0] - 40 < a[2] and a[1] - 24 < b[3] and b[1] - 24 < a[3]:
+                    boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del boxes[j]
+                    go = True
+                    break
+            if go:
+                break
+    done, why = [], []
+    for b in boxes:
+        r = "a sound effect"
+        ar = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+        line = b[2] - b[0] > 3.5 * (b[3] - b[1]) and b[3] - b[1] < 140          # a title or a footnote: one long line
+        seen = lambda k, low, sh: any(h[0] == k and h[1] >= low and max(0, min(b[2], h[2] + h[4]) - max(b[0], h[2])) * max(0, min(b[3], h[3] + h[5]) - max(b[1], h[3])) > sh * ar for h in hits or [])  # noqa: E731
+        if not seen("sfx", 0, 0.4) or line and seen("text", 0.3, 0.5):
+            r = _one_colour(out, C_in, ge, b, H, W, False, line)
+            if isinstance(r, str) and r != "the same on both pages" and seen("text", 0.3, 0.5):
+                r2 = _one_colour(out, C_in, ge, b, H, W, True, line)          # a coloured title on plain white
+                r = r2 if not isinstance(r2, str) else r
+        if isinstance(r, str):
+            why.append((b, r))
+        else:
+            done.append(r)
+    B = [b for b, r in why if r != "a sound effect"]
+    for h in sorted(hits or [], key=lambda h: -h[4] * h[5]):
+        if h[0] == "text" and h[1] >= 0.5:
+            b = [max(0, int(h[2])), max(0, int(h[3])), min(W, int(h[2] + h[4])), min(H, int(h[3] + h[5]))]
+            if min(b[2] - b[0], b[3] - b[1]) > 20 and not any(min(b[2], c[2]) - max(b[0], c[0]) > 0 and min(b[3], c[3]) - max(b[1], c[1]) > 0 for c in B + [d[:2] + (d[0] + d[2], d[1] + d[3]) for d in done]):
+                B.append(b)
+    used = set()
+    for k in range(len(B)):
+        if k in used:
+            continue
+        try:
+            r = _no_colour(out, C_in, ge, B, k, hits)
+        except Exception:  # noqa: BLE001
+            fault()
+            continue
+        if isinstance(r, str):
+            why.append((B[k], "on the drawing: " + r))
+            continue
+        used |= set(r[0])
+        done.append((*r[1], NOW_WHITE))
+        q = [B[i] for i in r[0]]
+        why = [w for w in why if w[0] not in q]
+    return done, why
+
+
+def _one_colour(out, C_in, ge, b, H, W, tinted=False, line=False):
+    m_, mx = 190, 900 if line else 190
+    X0, Y0, X1, Y1 = max(0, b[0] - mx), max(0, b[1] - m_), min(W, b[2] + mx), min(H, b[3] + m_)
+    c, e = out[Y0:Y1, X0:X1], ge[Y0:Y1, X0:X1]
+    x, y, w, h = b[0] - X0, b[1] - Y0, b[2] - b[0], b[3] - b[1]
+    S = e.shape
+    bz = np.zeros(S, bool)
+    bz[max(0, y - 8):y + h + 8, max(0, x - 8):x + w + 8] = True
+    if float(mean_(max3(cv2.absdiff(c, C_in[Y0:Y1, X0:X1]))[bz] > 40)) > 0.02:
+        return "lettered already"
+    cc = cv2.connectedComponentsWithStats
+    fr = near_(bz, 22) & ~near_(bz, 6)
+    if float(mean_(max3(c)[fr] < 125)) > 0.8:
+        return _one_dark(out, c, e, bz, fr, b, X0, Y0)
+    cd, ed = max3(cv2.GaussianBlur(c, (0, 0), 0.8)) < min(125.0, 0.62 * float(np.median(max3(c)[fr]))), e < 125  # (print dots of a mid tone are not strokes)
+    if tinted:
+        if float(np.median(min3(c)[fr])) < 240:
+            return "coloured letters, not on white"
+        cd = min3(cv2.GaussianBlur(c, (0, 0), 0.8)) < 185
+    n2, l2, s2, _ = cc(ed.astype(np.uint8), connectivity=8)
+    L, maybe = np.zeros(S, bool), []
+    cds = near_(cd & ~bz, 2.5)
+    for i in range(1, n2):
+        X, Y, ww, hh, a = (int(v) for v in s2[i])
+        if a < 4 or hh > (1.6 * h if line else 84) or ww > (3 * h if line else 110):
+            continue
+        q = (slice(max(0, Y - 5), Y + hh + 5), slice(max(0, X - 5), X + ww + 5))
+        m = l2[q] == i
+        if float(mean_(cds[q][m])) > 0.55:
+            continue
+        r = near_(m, 3.5) & ~near_(m, 1.5)
+        f = float(mean_(e[q][r] > 185))
+        if f > 0.72:
+            L[q] |= m
+        elif f > 0.25:
+            maybe.append((q, m, hh))
+    if int(sum_(L)) < 150:
+        return "no English"
+    g = near_(near_(L, 22), 0.5)
+    k, g, gs, _ = cc(g.astype(np.uint8), connectivity=8)
+    best = None
+    for i in range(1, k):
+        z = L & (g == i)
+        if int(sum_(z)) < 120:
+            continue
+        ys, xs = np.nonzero(z)
+        d = max(0, int(xs.min()) - (x + w), x - int(xs.max())) + max(0, int(ys.min()) - (y + h), y - int(ys.max()))
+        if best is None or (d, -len(ys)) < best[:2]:
+            best = (d, -len(ys), i)
+    if best is None or best[0] > 50:
+        return "no English near"
+    if line:                                                      # every word that stands in line with it
+        rows, on = [], {best[2]}
+        for i in range(1, k):
+            ys, xs = np.nonzero(L & (g == i))
+            if len(ys) and y - 0.35 * h <= (ys.min() + ys.max()) / 2 <= y + 1.35 * h and np.ptp(ys) < 1.5 * h:
+                rows.append((int(xs.min()), int(xs.max()), i))
+        for _ in rows:
+            for a0, a1, i in rows:
+                if i not in on and any(j in on and max(a0 - c1, c0 - a1) < 1.2 * h + 20 for c0, c1, j in rows):
+                    on.add(i)
+        L &= np.isin(g, list(on))
+    else:
+        L &= g == best[2]
+    zone = near_(L, 24)
+    for q, m, hh in maybe:
+        if float(mean_(zone[q][m])) > 0.95:
+            L[q] |= m
+    n3, l3, s3, _ = cc(L.astype(np.uint8), connectivity=8)  # a small line of the drawing beside them, on another colour, is no letter
+    hs = [int(v) for v in s3[1:, 3] if v >= 10] or [20]
+    gnd = np.median(c[fr].astype(np.int16), axis=0)
+    for i in range(1, n3):
+        if s3[i, 3] < 0.6 * np.median(hs) and s3[i, 4] >= 7:
+            X, Y, ww, hh, a = (int(v) for v in s3[i])
+            q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+            m = l3[q] == i
+            z = near_(m, 6) & ~near_(m, 2) & ~cd[q]
+            if z.any() and float(mean_(np.abs(c[q][z].astype(np.int16) - gnd).max(axis=1) > 40)) > 0.8:
+                L[q] &= ~m
+    ys, xs = np.nonzero(L)
+    if not len(ys):
+        return "no English"
+    if (xs.min() <= 3 and X0 > 0) or (ys.min() <= 3 and Y0 > 0) or (xs.max() >= S[1] - 4 and X1 < W) or (ys.max() >= S[0] - 4 and Y1 < H) or xs.min() <= 1 or ys.min() <= 1:
+        return "the English is cut"
+    el = near_(L, 2.5)
+    n, lab, st, _ = cc(cd.astype(np.uint8), connectivity=8)
+    J = np.zeros(S, bool)
+    ex, ez = near_(ed & ~el, 3), near_(bz, 30)
+    for i in range(1, n):
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        if a < 4 or not ez[Y:Y + hh, X:X + ww].any():
+            continue
+        q = (slice(Y, Y + hh), slice(X, X + ww))
+        m = lab[q] == i
+        same = float(mean_(ex[q][m]))
+        inb = float(mean_(bz[q][m]))
+        if same >= 0.6:
+            continue  # the drawing: on both pages
+        if inb > 0.8 and same < 0.4 or inb <= 0.8 and max(ww, hh) <= 60 and float(mean_(ez[q][m])) > 0.95 and same < 0.35:
+            J[q] |= m
+        elif inb > (0.5 if tinted else 0.1):
+            return "it hangs together with the drawing"
+    if int(sum_(J)) < 80:
+        return "no black Japanese"
+    if int(sum_(J & near_(L, 3))) > 0.6 * int(sum_(J)) and int(sum_(L & near_(J, 3))) > 0.6 * int(sum_(L)):
+        return "the same on both pages"
+    if int(sum_(cv2.morphologyEx((near_(L, 4) & cd & ~J & ~near_(ed & ~el, 5)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)))) > 25:
+        return "Japanese would stay under it"
+    cj = near_(cd & ~J, 3)
+    for i in np.unique(l2[near_(L, 13) & ed & ~L]):
+        X, Y, ww, hh, a = (int(v) for v in s2[i])
+        q = (slice(Y, Y + hh), slice(X, X + ww))
+        z = (l2[q] == i) & near_(L, 30)[q]
+        if i and a >= 4 and int(sum_(z & ~cj[q])) > max(6, 0.12 * int(sum_(z))):
+            return "letters missing"
+    miss = ed & ~near_(cd & ~J, 4) & ~el & near_(L, 30)
+    if int(sum_(cv2.morphologyEx(miss.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)))) > 12:
+        return "letters missing"
+    R = 6 if tinted else 11                                       # (no white edge to take away on white)
+    both = cd & near_(ed & ~el, 3) & ~J
+    keep = near_(both, 1.5)
+    hole = near_(J, R) & ~keep
+    bare = (~hole & ~near_(cd, 4)).astype(np.float32)  # the ground alone, smoothed without the letters and lines beside it
+    wide = cv2.GaussianBlur(c.astype(np.float32) * bare[..., None], (0, 0), 2.5) / np.maximum(cv2.GaussianBlur(bare, (0, 0), 2.5), 1e-3)[..., None]
+    soft, fine = cv2.medianBlur(c, 9).astype(np.int16), cv2.GaussianBlur(c, (0, 0), 1.6).astype(np.int16)
+    k, gl, gs, _ = cc(near_(J, 5).astype(np.uint8), connectivity=8)
+    lz, todo_, meds = near_(L, 10), [], []
+    for i in range(1, k):
+        X, Y, ww, hh, a = (int(v) for v in gs[i])
+        q = (slice(max(0, Y - 60), Y + hh + 60), slice(max(0, X - 60), X + ww + 60))
+        m = (gl[q] == i) & J[q]
+        if not m.any():
+            continue
+        ds = cv2.distanceTransform((~m).astype(np.uint8), cv2.DIST_L2, 5)
+        free = ~hole[q] & ~near_(both[q], 4)
+        rg = None
+        for far in (17, 22, 30):
+            rg = (ds <= far) & free
+            if int(sum_(rg)) >= 250:
+                break
+        if int(sum_(rg)) < 120:
+            return "no room round a character"
+        med = np.median(soft[q][rg], axis=0)
+        if float(mean_(np.abs(soft[q][rg] - med).max(axis=1) <= 18)) < 0.97 or float(mean_(np.abs(fine[q][rg] - med).max(axis=1) <= 30)) < 0.97:
+            return "more than one colour"
+        zz = (ds <= 32) & free & (bare[q] > 0)
+        if zz.any() and float(mean_(np.abs(wide[q][zz] - np.median(wide[q][zz], axis=0)).max(axis=1) > 13)) > 0.04:
+            return "a pattern"
+        t = cv2.blur(e[q], (5, 5)).astype(np.int16)
+        z, zr = (ds <= R) & ~lz[q] & ~near_(both[q], 5), rg & ~lz[q]          # (a frame line that both pages have is nothing hidden)
+        if int(sum_(z)) > 60 and int(sum_(zr)) > 60 and float(mean_(np.abs(t - float(np.median(t[zr])))[z] > 45)) > 0.03:
+            return "something is drawn under it"
+        meds.append(med)
+        todo_.append((q, (ds <= R) & hole[q], (ds <= 34) & free & (np.abs(soft[q] - med).max(axis=2) <= 18) & (np.abs(fine[q] - med).max(axis=2) <= 30), med))
+    if not meds:
+        return "no black Japanese"
+    if float(np.ptp(np.stack(meds), axis=0).max()) > 16:
+        return "more than one colour"
+    new, gone = c.copy(), np.zeros(S, bool)
+    for q, ho, ok, med in todo_:
+        t = ho & ~gone[q]
+        o, sz, okf = new[q], (ho.shape[1], ho.shape[0]), ok.astype(np.uint8)
+        for r in range(6, 58, 4):
+            if not t.any():
+                break
+            for dy, dx in ((0, r), (0, -r), (r, 0), (-r, 0)):
+                A = np.float32([[1, 0, dx], [0, 1, dy]])
+                z = t & (cv2.warpAffine(okf, A, sz) > 0)
+                if z.any():
+                    o[z] = cv2.warpAffine(c[q], A, sz)[z]
+                    t &= ~z
+        o[t] = med
+        gone[q] |= ho
+    a = np.clip((225 - e.astype(np.float32)) / 200, 0, 1) * near_(L, 2.5)
+    col = np.zeros(3)
+    if tinted:                                                    # in the colour of the old title
+        px = c[J & ~near_(~J, 2)]
+        px = px if len(px) > 60 else c[J]
+        col = np.median(px, axis=0)
+        if col.max() - col.min() < 40:
+            col = np.zeros(3)                                     # black, only thin
+        elif float(mean_(np.abs(px.astype(np.int16) - col).max(axis=1) <= 40)) < 0.7:
+            return "letters of more than one colour"
+    new = np.clip(new * (1 - a[..., None]) + col * a[..., None] + 0.5, 0, 255).astype(np.uint8)
+    out[Y0:Y1, X0:X1] = new
+    return (b[0], b[1], b[2] - b[0], b[3] - b[1], int(xs.min()) + X0, int(ys.min()) + Y0, int(xs.max() - xs.min()) + 1, int(ys.max() - ys.min()) + 1, None if tinted else L, X0, Y0)      # (coloured letters stand on white: no edge)
+
+
+def boxes_(lb, n):
+    """Where each number of a label picture lies (rows, columns); None where a number is not there."""
+    ys, xs = np.nonzero(lb)
+    v, big = lb[ys, xs], 1 << 30
+    y0, x0, y1, x1 = np.full(n, big), np.full(n, big), np.zeros(n, int), np.zeros(n, int)
+    np.minimum.at(y0, v, ys)
+    np.minimum.at(x0, v, xs)
+    np.maximum.at(y1, v, ys + 1)
+    np.maximum.at(x1, v, xs + 1)
+    return [(slice(int(y0[i]), int(y1[i])), slice(int(x0[i]), int(x1[i]))) if y1[i] else None for i in range(1, n)]
+
+
+def _no_colour(out, C_in, ge, B, k_, hits):
+    """A caption on the drawing with more than one colour round it: the Japanese goes, and its white edge with it where ONE colour lies round that
+    white edge (then that colour stands there). Where there is more than one, nothing is coloured in: it stays white. All of the English or nothing.
+    (B: every place that stayed Japanese, k_: the one in hand; places whose English hangs together go together.)"""
+    H, W = ge.shape
+    on, P, txt, sfx = [k_], 260, np.zeros((H, W), bool), np.zeros((H, W), bool)
+    for t in hits or []:
+        if t[1] >= 0.25:
+            x, y, w, h = (max(0, int(v)) for v in t[2:6])
+            (sfx if t[0] == "sfx" else txt)[y:y + h, x:x + w] = True
+    if float(mean_(txt[B[k_][1]:B[k_][3], B[k_][0]:B[k_][2]])) < 0.5:
+        return "a sound effect"
+    cc = cv2.connectedComponentsWithStats
+    ring = lambda z: near_(z, 4) & ~near_(z, 1.5)  # noqa: E731
+
+    def both_(la, na, lb, nb_, ma, mb):
+        """For each piece: how much of it has ink on the other page - and how much of the pieces it meets there has ink on this one."""
+        n1, n2 = np.maximum(np.bincount(la.ravel(), minlength=na), 1), np.maximum(np.bincount(lb.ravel(), minlength=nb_), 1)
+        c1 = np.bincount(la[near_(mb, 2.5)], minlength=na) / n1
+        c2 = np.bincount(lb[near_(ma, 2.5)], minlength=nb_) / n2
+        t = (la > 0) & (lb > 0)
+        p, q = la[t], lb[t]
+        w1, w2 = np.bincount(p, minlength=na), np.bincount(q, minlength=nb_)
+        return c1, np.where(w1 > 0, np.bincount(p, c2[q], minlength=na) / np.maximum(w1, 1), 1), c2, np.where(w2 > 0, np.bincount(q, c1[p], minlength=nb_) / np.maximum(w2, 1), 1)
+
+    def alike(m, o):
+        """The same piece on the other page (a line of the drawing), or only other ink that happens to lie there?"""
+        a, best = max(1, int(sum_(m))), False
+        rim = near_(m, 4) & ~near_(m, 1.5)
+        for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)):
+            t = np.roll(o, (dy, dx), (0, 1))
+            if int(sum_(m & t)) >= 0.7 * a and int(sum_(t & rim)) <= 0.3 * int(sum_(rim)):
+                best = True
+                break
+        return best
+
+    also, fin = [], set()                                         # (fin: the texts beside it that are in English by now)
+    for i, t in enumerate(B):
+        q = (slice(t[1], t[3]), slice(t[0], t[2]))
+        if i != k_ and out[q].size and float(mean_(max3(cv2.absdiff(out[q], C_in[q])) > 40)) > 0.02:
+            fin.add(i)
+    for _ in range(5):
+        t = [B[i] for i in on] + also
+        b = [min(q[0] for q in t), min(q[1] for q in t), max(q[2] for q in t), max(q[3] for q in t)]
+        X0, Y0, X1, Y1 = max(0, b[0] - P), max(0, b[1] - P), min(W, b[2] + P), min(H, b[3] + P)
+        c, e = out[Y0:Y1, X0:X1], ge[Y0:Y1, X0:X1]
+        S = e.shape
+        bz, oth, gone = np.zeros(S, bool), [], np.zeros(S, bool)
+        for i, t in enumerate(B):
+            q = (slice(max(0, t[1] - Y0 - 8), max(0, t[3] - Y0 + 8)), slice(max(0, t[0] - X0 - 8), max(0, t[2] - X0 + 8)))
+            if i in on:
+                bz[q] = True
+            elif i in fin:
+                gone[q] = True
+            elif bz[q].size:
+                oth.append((i, q))
+        bz0 = bz.copy()
+        gone &= ~bz
+        for t in also:
+            bz[max(0, t[1] - Y0 - 8):max(0, t[3] - Y0 + 8), max(0, t[0] - X0 - 8):max(0, t[2] - X0 + 8)] = True
+        was = max3(cv2.absdiff(c, C_in[Y0:Y1, X0:X1])) > 40
+        if float(mean_(was[bz])) > 0.02:
+            return "lettered already"
+        mn, dk, ed = min3(c), max3(c) < 118, e < 120
+        n, lab, st, _ = cc(dk.astype(np.uint8), connectivity=8)
+        ne, l2, s2, _ = cc(ed.astype(np.uint8), connectivity=8)
+        c1, r1, c2, r2 = both_(lab, n, l2, ne, dk, ed)
+        far, J, lt_ = near_(bz, 14), np.zeros(S, bool), cv2.blur(e, (3, 3)) > 110
+        for i in range(1, n):
+            X, Y, ww, hh, a = (int(v) for v in st[i])
+            if a < 4 or max(ww, hh) > 420:
+                continue
+            q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+            m = lab[q] == i
+            if float(mean_(far[q][m])) < 0.9:
+                continue
+            if a > 300 and float(cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5).max()) > 11:
+                continue
+            z = near_(m, 4.5) & ~near_(m, 2)
+            f, inb = float(mean_(mn[q][z] > 205)), float(mean_(bz[q][m]))
+            zz = z & ~near_(dk[q], 1.5)                           # (bare there: then the other page is bare there as well)
+            if c1[i] >= 0.75 and r1[i] >= 0.65 and float(mean_(lt_[q][zz if zz.any() else z])) > 0.87 and (a > 2500 or alike(m, ed[q])):
+                continue                                          # a line of the drawing: on both pages
+            if inb > 0.8 and f > 0.25 or a >= 20 and f > 0.7:
+                J[q] |= m
+        snd = sfx[Y0:Y1, X0:X1] & ~txt[Y0:Y1, X0:X1] & ~bz
+        art, lit = near_(dk & ~J, 2.5), max3(c) > 135
+        C, D = [], []
+        for i in range(1, ne):
+            X, Y, ww, hh, a = (int(v) for v in s2[i])
+            if a < 8 or hh > 150 or ww > 190 or gone[Y + hh // 2, X + ww // 2]:
+                continue
+            q = (slice(max(0, Y - 6), Y + hh + 6), slice(max(0, X - 6), X + ww + 6))
+            m = l2[q] == i
+            z = ring(cv2.drawContours(np.zeros(m.shape, np.uint8), cv2.findContours(m.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0], -1, 1, -1) > 0)
+            sm = float(mean_(art[q][m])) if float(mean_(lit[q][z])) > 0.5 else 0.0
+            zz = z & ~near_(ed[q], 1.5)
+            if r2[i] < 0.65 or zz.any() and float(mean_(~dk[q][zz])) < 0.87:
+                sm = 0.0                                          # a line of the drawing, or Japanese, that only lies under a letter
+            (D if snd[Y + hh // 2, X + ww // 2] else C).append((q, m, float(mean_(e[q][z] > 200)), hh, X + ww / 2, Y + hh / 2, a, X, Y, ww, sm, c2[i]))
+        nb = near_(bz, 110)
+        sel = [t for t in C if t[2] > 0.85 and 14 <= t[3] <= 130 and t[6] >= 40 and t[10] < 0.5 and nb[int(t[5]), int(t[4])]]
+        if len(sel) < 2:
+            return "no English"
+        med = float(np.median([t[3] for t in sel]))
+        sel = [t for t in sel if 0.55 * med <= t[3] <= 2.4 * med]
+        G = np.zeros(S, np.uint8)
+        for t in sel:
+            G[t[8]:t[8] + t[3], t[7]:t[7] + t[9]] = 1
+        n, gl, gs, _ = cc(cv2.dilate(G, np.ones((int(med * 1.3) | 1, int(med * 1.6) | 1), np.uint8)))
+        nz = near_(bz, 20)
+        near = [i for i in range(1, n) if (nz & (gl == i)).any()]
+        if not near:
+            return "no English near"
+        zone = np.isin(gl, near)
+        more = [i for i, q in oth if float(mean_(zone[q])) > 0.03]
+        for t in hits:                                            # the English reaches over a text of the finder that is in no list
+            if t[0] != "sfx" and t[1] >= 0.25:
+                q = [max(0, int(t[2])), max(0, int(t[3])), min(W, int(t[2] + t[4])), min(H, int(t[3] + t[5]))]
+                u = (slice(max(0, q[1] - Y0), max(0, q[3] - Y0)), slice(max(0, q[0] - X0), max(0, q[2] - X0)))
+                if bz[u].size and float(mean_(zone[u])) > 0.05 and float(mean_(bz[u])) < 0.85 and float(mean_(was[u])) < 0.02 and q not in also and float(mean_(near_(dk[u] & (max3(c)[u] < 90), 20))) > 0.5:
+                    also.append(q)
+                    more = more or [on[0]]
+        if not more:
+            break
+        on += [i for i in more if i not in on]
+    else:
+        return "too many together"
+    L = np.zeros(S, bool)
+    for t in C:
+        if float(mean_(zone[t[0]][t[1]])) > 0.9 and t[3] <= 2.4 * med and t[10] < 0.75 and (t[2] > 0.7 or t[2] > 0.4 and t[6] >= 30):
+            L[t[0]] |= t[1]
+    for _ in range(3):                                            # the dots and marks at its ends
+        z = near_(L, 1.1 * med)
+        for t in C:
+            if t[2] > 0.8 and t[11] < 0.6 and t[3] <= 2.4 * med and float(mean_(z[t[0]][t[1]])) > 0.9:
+                L[t[0]] |= t[1]
+    dots = [t for t in C if t[2] > 0.8 and t[6] >= 12 and max(t[3], t[9]) < 0.45 * med]
+    z = near_(L, 1.9 * med)
+    for t in dots:                                                # "..." in a line of its own
+        if z[int(t[5]), int(t[4])] and t[10] < 0.6 and sum(1 for u in dots if u is not t and abs(u[5] - t[5]) < 0.15 * med and abs(u[4] - t[4]) < med) > 0:
+            L[t[0]] |= t[1]
+    for _ in range(9):                                            # letters of the same lines that were taken for the drawing or for a sound effect
+        z, k = near_(L, 0.7 * med), 0
+        for t in C + D:
+            if snd[int(t[5]), int(t[4])] and not any(abs(u[5] - t[5]) < 0.35 * med and abs(u[4] - t[4]) < 1.6 * med and abs(u[3] - t[3]) < 0.3 * med and float(mean_(L[u[0]][u[1]])) > 0.5 for u in C if u is not t):
+                continue
+            if t[2] > 0.6 and 0.72 * med <= t[3] <= 1.4 * med and t[6] >= 0.05 * med * med and float(mean_(z[t[0]][t[1]])) > 0.3 and float(mean_(L[t[0]][t[1]])) < 0.5 and not alike(t[1], dk[t[0]] & ~J[t[0]]):
+                L[t[0]] |= t[1]
+                k += 1
+                if snd[int(t[5]), int(t[4])]:
+                    C.append(t)
+        if not k:
+            break
+    tall = [t for t in C if t[3] > 1.45 * med and float(mean_(L[t[0]][t[1]])) > 0.5]
+    for t in tall:                                                # one big letter alone is a piece of a sound effect
+        if sum(1 for u in tall if u is not t and abs(u[5] - t[5]) < 0.3 * t[3] and abs(u[3] - t[3]) < 0.25 * t[3]) < 1:
+            L[t[0]] &= ~t[1]
+    th = cv2.distanceTransform(L.astype(np.uint8), cv2.DIST_L2, 5)
+    n, l3, st, _ = cc(L.astype(np.uint8), connectivity=8)
+    pk = np.zeros(n)
+    np.maximum.at(pk, l3[L], th[L])
+    big_ = [i for i in range(1, n) if st[i, 3] >= 0.6 * med]
+    if len(big_) >= 4:
+        pen = float(np.median(pk[big_]))
+        for i in range(1, n):
+            if pk[i] > 1.75 * pen and pk[i] > 5 and pk[i] > 0.19 * st[i, 3]:
+                L[l3 == i] = False                                # black ground caught between the white edges of the letters
+                ed = ed & ~(l3 == i)
+        C = [t for t in C if float(mean_(ed[t[0]][t[1]])) > 0.5]
+    if int(sum_(L)) < 120:
+        return "no English"
+    op = lambda m: cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0  # noqa: E731
+    big = np.zeros(S, bool)                                       # black grounds and masses - not thick or joined letters with their white edge
+    for i in range(1, ne):
+        X, Y, ww, hh, a = (int(v) for v in s2[i])
+        if a > 400:
+            q = (slice(max(0, Y - 6), Y + hh + 6), slice(max(0, X - 6), X + ww + 6))
+            m = l2[q] == i
+            if float(mean_(e[q][ring(m)] > 200)) < 0.6:
+                big[q] |= m
+    solid = near_(cv2.morphologyEx(big.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))) > 0, 5) | near_(max3(c) < 60, 60) & (cv2.blur(e, (41, 41)) < 90)
+
+    def white(z, low, sz, only=False):
+        """Those pieces of it that have white all round, as letters have."""
+        n, lb, st, _ = cc(z.astype(np.uint8), connectivity=8)
+        o = np.zeros(S, bool)
+        for i in range(1, n):
+            X, Y, ww, hh, a = (int(v) for v in st[i])
+            if a >= sz * med * med:
+                q = (slice(max(0, Y - 6), Y + hh + 6), slice(max(0, X - 6), X + ww + 6))
+                m = lb[q] == i
+                if alike(m, dk[q] & ~J[q]):
+                    continue
+                if only or (big[q] & near_(m, 1.5)).any():                # it hangs on a black ground: a letter only when it has the height and the pen of one
+                    t = float(cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5).max())
+                    if not (0.65 * med <= hh <= 1.4 * med and 0.2 * med < ww <= (5 if only else 1.6) * med and 0.55 * pen < t < 1.5 * pen and float(mean_(e[q][ring(m)] > 200)) > (0.62 if only else 0.8)):
+                        continue
+                if float(mean_(e[q][m])) < 60 and float(mean_(e[q][ring(m)] > 200)) > low:  # (letters are black, clouds are not)
+                    o[q] |= m
+        return o
+
+    pale = near_(mn > 215, 5)
+    z = op(dk & bz & ~J & ~near_(ed & ~L, 4.5)) & pale            # strokes that hang together with the drawing
+    x0, y0, x1, y1 = B[k_]
+    if any(t[0] == "bubble" and t[1] >= 0.5 and max(0, min(x1, t[2] + t[4]) - max(x0, t[2])) * max(0, min(y1, t[3] + t[5]) - max(y0, t[3])) > 0.6 * (x1 - x0) * (y1 - y0) for t in hits):
+        z[...] = False                                            # (in a bubble that would be its outline)
+    J |= near_(z, 2) & dk & ~near_(ed & ~L, 3)
+    z = dk & bz & ~J & ~near_(cv2.morphologyEx(dk.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))) > 0, 3)
+    n, l3, st, _ = cc(z.astype(np.uint8), connectivity=8)
+    for i in range(1, n):
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        if a >= 60 and max(ww, hh) < 120:
+            q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+            m = l3[q] == i
+            f = float(mean_(mn[q][near_(m, 4.5) & ~near_(m, 2)] > 205))
+            if f > 0.45 and not alike(m, ed[q]):
+                J[q] |= m
+    pen = float(np.median(pk[big_])) if big_ else 0
+    z = op(ed & ~near_(cv2.morphologyEx(ed.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17))) > 0, 3) & near_(L, 0.8 * med) & ~near_(L, 1.5))
+    n, l3, st, _ = cc(z.astype(np.uint8), connectivity=8)
+    for i in range(1, n):                                         # whole letters that lie over lines of the drawing
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        if 0.7 * med <= hh <= 1.35 * med and 0.25 * med < ww <= 1.6 * med:
+            q = (slice(max(0, Y - 6), Y + hh + 6), slice(max(0, X - 6), X + ww + 6))
+            m = l3[q] == i
+            t = float(cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5).max())
+            if 0.55 * pen < t < 1.6 * pen and float(mean_(e[q][ring(m)] > 200)) > 0.75 and not alike(m, dk[q] & ~J[q]):
+                L[q] |= near_(m, 2) & ed[q]
+    z = white(op(ed & ~solid & near_(L, 0.6 * med) & ~near_(L, 1.5) & ~near_(dk & ~J, 4)), 0.62, 0.02)
+    L |= near_(z, 2) & ed & ~near_(dk & ~J, 2.5)
+    oth = np.zeros(S, bool)                                       # what belongs to other texts
+    for t in hits:
+        x, y, w, h = (int(v) for v in t[2:6])
+        q = (slice(max(0, y - Y0), max(0, y + h - Y0)), slice(max(0, x - X0), max(0, x + w - X0)))
+        if oth[q].size and float(mean_(bz[q])) < 0.5:
+            oth[q] = True
+    oth &= ~bz
+    n, l3, st, _ = cc((dk & ~J & ~oth).astype(np.uint8), connectivity=8)
+    for _ in range(4):                                            # its characters outside the finder's box
+        z, k = near_(J, 0.45 * med + 6), 0
+        for i in range(1, n):
+            X, Y, ww, hh, a = (int(v) for v in st[i])
+            if a < 12 or max(ww, hh) > 90 or a < 0.12 * ww * hh or not z[Y:Y + hh, X:X + ww].any():
+                continue
+            q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+            m = l3[q] == i
+            if (z[q] & m).any() and not (J[q] & m).any() and float(mean_(mn[q][near_(m, 4.5) & ~near_(m, 2)] > 205)) > 0.8 and not alike(m, ed[q]):
+                J[q] |= m
+                k += 1
+        if not k:
+            break
+    old = dk & ~J & near_(L, 2.5)                                 # Japanese that is not cleaned here lies under the English?
+    if old.any():
+        n, l3, st, _ = cc((dk & ~J).astype(np.uint8), connectivity=8)
+        bad = area = 0
+        for i in np.unique(l3[old]):
+            X, Y, ww, hh, a = (int(v) for v in st[i])
+            if i and a >= 40 and 10 <= max(ww, hh) <= 90:
+                q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+                m = l3[q] == i
+                if float(mean_(mn[q][near_(m, 4.5) & ~near_(m, 2)] > 205)) > 0.8 and not alike(m, ed[q]):
+                    bad += 1
+                    area += a
+        if bad >= 2 and area > 0.04 * int(sum_(J)):
+            return "other Japanese lies under it"
+    n, l3, st, _ = cc(((max3(c).astype(np.int16) - mn > 100) & (mn < 120) & ~near_(J, 3)).astype(np.uint8), connectivity=8)
+    z, k = near_(L, 3), 0
+    seen_ = near_((txt | sfx)[Y0:Y1, X0:X1] & ~bz0, 6)             # (only where the finder sees another text: branches and hair are coloured too)
+    for i in range(1, n):                                         # and coloured letters in their white edge?
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        if a >= 40 and 9 <= max(ww, hh) <= 110 and z[Y:Y + hh, X:X + ww].any():
+            q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+            m = l3[q] == i
+            if (z[q] & m).any() and float(mean_(seen_[q][m])) > 0.5 and float(mean_(mn[q][near_(m, 5.5) & ~near_(m, 3)] > 205)) > 0.75 and float(mean_(e[q][m & ~near_(L[q], 5)] > 225)) > 0.8:
+                k += a
+    if x1 - x0 > 3 * (y1 - y0) and int(sum_((max3(c).astype(np.int16) - mn > 100) & (mn < 120) & ~near_(J, 2) & bz0)) > 0.5 * int(sum_(J & bz)):
+        return "coloured letters"                                 # a title: only its small black signs are black
+    if k > max(150, 0.05 * int(sum_(L))):
+        return "coloured letters under it"
+    ys, xs = np.nonzero(L)
+    if (xs.min() <= 3 and X0 > 0) or (ys.min() <= 3 and Y0 > 0) or (xs.max() >= S[1] - 4 and X1 < W) or (ys.max() >= S[0] - 4 and Y1 < H) or min(xs.min(), ys.min()) <= 1:
+        return "the English is cut"
+    if int(sum_(J & bz)) < 60:
+        return "no black Japanese"
+    if med < 17 or med < 21 and b[3] - b[1] < 130 or int(sum_(L)) < 0.25 * int(sum_(J)):
+        return "letters missing"
+    if float(mean_(mn[near_(J, 3.5) & ~near_(J, 1.5)] > 190)) < 0.45:
+        return "coloured letters"
+    n, l3, st, _ = cc(((max3(c).astype(np.int16) - mn > 110) & (mn < 90) & near_(bz, 1)).astype(np.uint8), connectivity=8)
+    t, eb = 0, cv2.blur(e, (7, 7))
+    for i in range(1, n):
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        if 40 <= a and max(ww, hh) < 160:
+            q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+            m = l3[q] == i
+            t += a * (float(mean_((eb[q][m] > 60) & (eb[q][m] < 235))) < 0.5 and float(mean_(mn[q][near_(m, 5.5) & ~near_(m, 3)] > 205)) > 0.6)
+    if t > 0.35 * int(sum_(J)):
+        return "coloured letters"
+    ys, xs = np.nonzero(bz)
+    n, _, st, _ = cc(dk.astype(np.uint8), connectivity=8)
+    bub = any(t[0] == "bubble" and t[1] >= 0.15 and max(0, min(x1, t[2] + t[4]) - max(x0, t[2])) * max(0, min(y1, t[3] + t[5]) - max(y0, t[3])) > 0.5 * (x1 - x0) * (y1 - y0) for t in hits)
+    if bub and any(v[0] <= xs.min() + 12 and v[1] <= ys.min() + 12 and v[0] + v[2] >= xs.max() - 12 and v[1] + v[3] >= ys.max() - 12 and v[2] < np.ptp(xs) + 130 and v[3] < np.ptp(ys) + 160 and v[4] < 0.12 * v[2] * v[3] for v in st[1:]):
+        return "a bubble"
+    n, _, st, _ = cc(J.astype(np.uint8), connectivity=8)
+    if bub and any(v[2] > 90 and v[3] > 90 and v[4] < 0.12 * v[2] * v[3] for v in st[1:]):
+        return "a bubble"
+    if float(mean_(near_(J, 20)[bz0])) < 0.45:
+        return "coloured letters too"
+    if float(np.median(max3(c)[J])) > 75:
+        return "coloured letters"
+    if int(sum_(J & near_(L, 1))) > 0.75 * int(sum_(J)) and int(sum_(L & near_(J, 1))) > 0.75 * int(sum_(L)):
+        return "the same on both pages"
+    z = near_(L, 0.7 * med)
+    if any(t[2] > 0.75 and t[3] >= 0.72 * med and t[6] >= 0.05 * med * med and t[3] <= 2.4 * med and t[10] < 0.75 and float(mean_(z[t[0]][t[1]])) > 0.9 and float(mean_(L[t[0]][t[1]])) < 0.5 for t in C):
+        return "letters missing"
+    if white(op(near_(L, 0.6 * med) & ed & ~solid & ~near_(L, 1.5) & ~near_(dk & ~J, 4)), 0.56, 0.05, True).any():
+        return "letters missing"
+    if int(sum_(op(bz & dk & ~near_(J, 1.5) & ~near_(ed & ~L, 5)) & pale)) > 20 + 0.02 * int(sum_(J)):
+        return "some Japanese would stay"
+    n, l3, st, _ = cc((dk & bz & ~near_(J, 1.5)).astype(np.uint8), connectivity=8)
+    k = 0
+    for i in range(1, n):
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        if a >= 60 and max(ww, hh) <= 130:
+            q = (slice(max(0, Y - 7), Y + hh + 7), slice(max(0, X - 7), X + ww + 7))
+            m = l3[q] == i
+            if float(mean_(mn[q][near_(m, 4.5) & ~near_(m, 2)] > 205)) > 0.6 and not alike(m, ed[q]):
+                k += a
+    if k > 0.05 * int(sum_(J)) and k > 150:
+        return "some Japanese would stay"
+    z = np.zeros(S, np.uint8)                                     # outlined letters: something other than white or black in them
+    cv2.drawContours(z, cv2.findContours((J & bz).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0], -1, 1, -1)
+    z = (z > 0) & ~near_(J, 1.5)
+    if int(sum_(z & (mn < 190))) > 0.5 * int(sum_(J & bz)):
+        return "coloured letters"
+    z = near_(J, 3)
+    if float(mean_(z[near_(L, 1)])) < 0.03 and not (near_(L, 0.5 * med) & z).any():
+        return "the English is elsewhere"
+    J2 = near_(J, 3)
+    white = (mn > 222) & near_(J, 9)
+    n, gl, gs, _ = cc(cv2.morphologyEx(J.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))), connectivity=8)
+    k = n
+    for i in range(1, n):                                         # a whole column hangs together: one character at a time
+        X, Y, ww, hh, a = (int(v) for v in gs[i])
+        t = int(round(max(ww, hh) / max(1, min(ww, hh), 0.8 * med)))
+        if t > 1:
+            q = (slice(Y, Y + hh), slice(X, X + ww))
+            m = gl[q] == i
+            u = (np.arange(hh)[:, None] * t // hh if hh > ww else np.arange(ww)[None] * t // ww) * np.ones(m.shape, int)
+            gl[q][m & (u > 0)] = (k + u - 1)[m & (u > 0)]
+            k += t - 1
+    if k > n:
+        n = k
+        gs = [(0, 0, 0, 0, 0)] + [(int(t[1].start), int(t[0].start), int(t[1].stop - t[1].start), int(t[0].stop - t[0].start), 1) if t else (0, 0, 0, 0, 0) for t in boxes_(gl, n)]
+    _, lb = cv2.distanceTransformWithLabels((gl == 0).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    own = np.zeros(lb.max() + 1, int)
+    own[lb[gl > 0]] = gl[gl > 0]
+    own = own[lb]
+    edge = near_(white, 2.5) | J2                                 # the white edge with its soft rim
+    soft, new, cols = cv2.medianBlur(c, 7).astype(np.int16), c.copy(), 0
+    for i in range(1, n):
+        X, Y, ww, hh, a = (int(v) for v in gs[i])
+        q = (slice(max(0, Y - 40), Y + hh + 40), slice(max(0, X - 40), X + ww + 40))
+        o_ = own[q] == i
+        ho = o_ & J2[q]
+        if not gs[i][4] or not ho.any():
+            continue
+        big = near_(o_ & edge[q], 1.5) & ~near_(J[q] & ~o_, 3) | ho
+        rg = near_(big, 9) & ~near_(edge[q], 2)
+        if int(sum_(rg)) < 60:
+            rg = near_(big, 18) & ~near_(edge[q], 2)
+        o = new[q]
+        if int(sum_(rg)) >= 60:
+            md = np.median(soft[q][rg], axis=0)
+            if float(mean_(np.abs(soft[q][rg] - md).max(axis=1) <= 26)) >= 0.92:
+                o[big] = md
+                cols += 1
+                continue
+        o[ho | o_ & white[q]] = 255
+    r = float(np.clip(0.22 * med, 4, 9))
+    a = np.clip(r + 0.5 - cv2.distanceTransform((~L).astype(np.uint8), cv2.DIST_L2, 5), 0, 1)[..., None]
+    k = (np.clip((225 - e.astype(np.float32)) / 190, 0, 1) * near_(L, 2.5))[..., None]
+    new = np.clip((new * (1 - a) + 255 * a) * (1 - k) + 0.5, 0, 255).astype(np.uint8)
+    z, was, hs, k = max3(new) < 150, max3(cv2.absdiff(new, c)) > 40, [], []
+    was = near_(was, 3)
+    for t in C + D:                                               # whole letters in its lines that did not come along?
+        q, m = t[0], t[1]
+        if t[6] >= 40 and 14 <= t[3] <= 150 and t[2] > 0.6:
+            f = float(mean_(z[q][m]))
+            if f > 0.7 and float(mean_(dk[q][m])) < 0.6 and float(mean_(was[q][m])) > 0.3:
+                hs.append(t)
+            elif f < 0.5:
+                k.append(t)
+    if hs:
+        m_, z = float(np.median([t[3] for t in hs])), np.zeros(S, bool)
+        for t in hs:
+            z[max(0, t[8] - int(0.1 * m_)):t[8] + t[3] + int(0.1 * m_), max(0, t[7] - int(1.3 * m_)):t[7] + t[9] + int(1.3 * m_)] = True
+        k = sum(1 for t in k if 0.65 * m_ <= t[3] <= 1.5 * m_ and t[9] <= 1.7 * m_ and z[int(t[5]), int(t[4])])
+        if k > 0.1 * len(hs) or k > 2 and k > 0.05 * len(hs):
+            return "letters would be missing"
+    out[Y0:Y1, X0:X1] = new
+    ys, xs = np.nonzero(L)
+    return on, (b[0], b[1], b[2] - b[0], b[3] - b[1], int(xs.min()) + X0, int(ys.min()) + Y0, int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1, None, X0, Y0)
+
+
+def _one_dark(out, c, e, bz, fr, b, X0, Y0):
+    """The same on a dark ground: there the white edges themselves are the lettering's outline, on both pages."""
+    S = e.shape
+    cc = cv2.connectedComponentsWithStats
+    ci = c.astype(np.int16)
+    med = np.median(ci[fr], axis=0)
+    cl = np.abs(cv2.GaussianBlur(c, (0, 0), 0.8).astype(np.int16) - med).max(axis=2) > 34
+    te = float(np.median(e[fr & ~cl])) if (fr & ~cl).any() else 255.0
+    if te > 70:
+        return "the English ground is not dark"
+    el = e > te + 50
+    bzz = near_(bz, 6)
+    J, L = np.zeros(S, bool), np.zeros(S, bool)
+    n, lab, st, _ = cc(cl.astype(np.uint8), connectivity=8)
+    eel = near_(el, 3)
+    for i in range(1, n):
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        q = (slice(Y, Y + hh), slice(X, X + ww))
+        m = lab[q] == i
+        f = float(mean_(bzz[q][m]))
+        if f > 0.85:
+            J[q] |= m
+        elif f > 0.02:
+            return "it hangs together with the drawing"
+    if int(sum_(J)) < 150:
+        return "no Japanese"
+    v = ci[J & ~near_(~J, 2)]  # lettering is black and white; a light of another colour belongs to the drawing
+    if len(v) and float(mean_((v.max(axis=1) - v.min(axis=1) > 40) & (np.abs(v - med).max(axis=1) > 40))) > 0.12:
+        return "more than one colour"
+    rest = near_(cl & ~J, 3)
+    n, lab, st, _ = cc(el.astype(np.uint8), connectivity=8)
+    for i in range(1, n):
+        X, Y, ww, hh, a = (int(v) for v in st[i])
+        q = (slice(Y, Y + hh), slice(X, X + ww))
+        m = lab[q] == i
+        f = float(mean_(rest[q][m]))
+        if a < 6 or f > 0.6:
+            continue
+        if f > 0.02 or min(X, Y) < 2 or X + ww > S[1] - 2 or Y + hh > S[0] - 2:
+            if float(mean_(near_(bz, 40)[q][m])) > 0.05:
+                return "the English hangs together with the drawing"
+            continue
+        L[q] |= m
+    if int(sum_(L)) < 150:
+        return "no English"
+    k, g, gs, _ = cc(near_(L, 24).astype(np.uint8), connectivity=8)
+    best = None
+    for i in range(1, k):
+        z = L & (g == i)
+        ys, xs = np.nonzero(z)
+        if len(ys) < 150:
+            continue
+        x, y = b[0] - X0, b[1] - Y0
+        d = max(0, int(xs.min()) - (x + b[2] - b[0]), x - int(xs.max())) + max(0, int(ys.min()) - (y + b[3] - b[1]), y - int(ys.max()))
+        if best is None or (d, -len(ys)) < best[:2]:
+            best = (d, -len(ys), i)
+    if best is None or best[0] > 50:
+        return "no English near"
+    L &= g == best[2]
+    if int(sum_(L & near_(J, 3))) > 0.85 * int(sum_(L)) and int(sum_(J & near_(L, 3))) > 0.85 * int(sum_(J)):
+        return "the same on both pages"
+    body = cv2.morphologyEx(L.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((13, 13), np.uint8)) > 0
+    if not 0.12 < float(mean_(e[body] < 110)) < 0.7 and float(np.median(e[L])) < 200:
+        return "no English"
+    wide = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+    if cv2.morphologyEx((L & (e > 120)).astype(np.uint8), cv2.MORPH_OPEN, wide).any() or cv2.morphologyEx((cv2.GaussianBlur(e, (0, 0), 3) > 120).astype(np.uint8) & body.astype(np.uint8), cv2.MORPH_OPEN, np.ones((41, 41), np.uint8)).any() and cv2.morphologyEx(((cv2.GaussianBlur(e, (0, 0), 3) > 200) & body).astype(np.uint8), cv2.MORPH_OPEN, wide).any():
+        return "a light patch in the drawing"
+    hole = near_(cv2.morphologyEx(J.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((13, 13), np.uint8)) > 0, 4)
+    for z in (hole, body):
+        rg = near_(z, 14) & ~near_(z, 3) & ~hole
+        if int(sum_(rg)) < 150 or float(mean_(np.abs(cv2.medianBlur(c, 5).astype(np.int16) - med).max(axis=2)[rg] <= 20)) < 0.97:
+            return "more than one colour"
+    if float(mean_((e > te + 50)[hole & ~near_(body, 8)])) > 0.02:
+        return "something is drawn under it"
+    new = c.astype(np.float32)
+    new[hole] = med
+    a = (near_(L, 1.5) | body).astype(np.float32)[..., None]
+    v = np.repeat(e.astype(np.float32)[..., None], 3, axis=2)
+    v = np.maximum(v, 0)
+    rim = (near_(L, 2.5) & ~(cv2.erode(body.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0))[..., None]
+    w = np.clip((v - te) / max(1.0, 255 - te), 0, 1)
+    v = np.where(rim, med * (1 - w) + 255 * w, v)  # the rim runs out into the colour of the page
+    new = new * (1 - a) + v * a
+    out[Y0:Y0 + S[0], X0:X0 + S[1]] = np.clip(new + 0.5, 0, 255).astype(np.uint8)
+    ys, xs = np.nonzero(L)
+    return (b[0], b[1], b[2] - b[0], b[3] - b[1], int(xs.min()) + X0, int(ys.min()) + Y0, int(xs.max() - xs.min()) + 1, int(ys.max() - ys.min()) + 1, None, X0, Y0)
+
+
+_EDGES: dict = {}  # the white edges of the page in hand
+
+
+def white_edges(out: np.ndarray, C_in: np.ndarray, ge: np.ndarray, sure=()) -> int:
+    """Dark letters that the program put on a coloured ground get a white edge; on white (a white box, a white bubble) they need none."""
+    H, W = out.shape[:2]
+    g = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
+    ink = (max3(out) < 125).astype(np.uint8)
+    own = np.zeros((H, W), bool)
+    for d in sure:
+        z = d[8]
+        if z is None:
+            continue  # (these came with their white edge)
+        own[d[10]:d[10] + z.shape[0], d[9]:d[9] + z.shape[1]] |= z
+    was = max3(C_in) < 125
+    both = cv2.connectedComponentsWithStats((own | (ink > 0) & ~near_(own, 2.5)).astype(np.uint8), connectivity=8)
+    n, lab, st, _ = both
+    cand = []
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        if a < 7 or h > 90 or w > 120:
+            continue
+        q = (slice(max(0, y - 12), y + h + 12), slice(max(0, x - 12), x + w + 12))
+        m = lab[q] == i
+        s = float(mean_(own[q][m])) > 0.5
+        if not s and float(mean_(was[q][m])) > 0.45:
+            continue  # it was there before: the drawing, or Japanese
+        m = cv2.drawContours(np.zeros(m.shape, np.uint8), cv2.findContours(m.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0], -1, 1, -1) > 0  # (seen from outside)
+        ds = cv2.distanceTransform((~m).astype(np.uint8), cv2.DIST_L2, 5)
+        r1 = (ds > 2) & (ds <= 4) & (ink[q] == 0)
+        if not r1.any():
+            continue
+        px = out[q][r1]
+        med = np.median(px, axis=0)
+        cand.append((q, m, h, s, med, float(mean_(np.abs(px.astype(np.int16) - med).max(axis=1) <= 30)), x + w / 2, y + h / 2))
+    if not cand:
+        return 0
+    big = [c for c in cand if c[2] >= 14]
+    lab = both = was = g = None
+    alpha = np.zeros((H, W), np.float32)
+    k = 0
+    for c in cand:
+        q, m, h, s, med, f, cx, cy = c
+        if not s:
+            mates = sum(1 for d in big if d is not c and abs(d[6] - cx) < 90 and abs(d[7] - cy) < 60 and 0.6 < d[2] / max(1, max(h, 14)) < 1.7)
+            if mates < 2 or f < 0.7:
+                continue
+        if med.min() >= 232 and (f > 0.8 or not s):
+            continue  # on white already
+        if not s and (med.min() < 110 or med.min() >= 226):
+            continue  # (the hole in a coloured letter; next to white)
+        near = [d[2] for d in big if abs(d[6] - cx) < 120 and abs(d[7] - cy) < 90] or [h]
+        r = float(np.clip(0.22 * np.median(near), 4, 9))
+        ds = cv2.distanceTransform((~m).astype(np.uint8), cv2.DIST_L2, 5)
+        alpha[q] = np.maximum(alpha[q], np.clip(r + 0.5 - ds, 0, 1))
+        k += 1
+    if not k:
+        return 0
+    line = near_((max3(C_in) < 110) & (ge < 130) & (ink > 0) & ~near_(own, 3), 1.5)
+    x, y, w, h = rect_((alpha > 0).astype(np.uint8))
+    src = out[y:y + h, x:x + w].copy()
+    for a0 in range(0, h, 256):
+        b0, b1 = max(0, a0 - 24), min(h, a0 + 280)
+        q, r = (slice(y + b0, y + b1), slice(x, x + w)), slice(a0 - b0, min(a0 + 256, h) - b0)
+        al = (alpha[q] * ~line[q])[r][..., None]
+        if not al.any():
+            continue
+        o = src[b0:b1]
+        top = cv2.morphologyEx(o, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17)))[r].astype(np.float32)
+        o, core, on = o[r].astype(np.float32), near_(ink[q] > 0, 2.0)[r][..., None], ink[q][r][..., None] > 0
+        white = np.where(core, 255 * np.clip((np.clip(o / np.maximum(top, 1), 0, 1) - 0.05) / 0.85, 0, 1), 255.0)
+        white = np.where(on, o, white)  # the letters keep their own colour
+        out[y + a0:min(y + a0 + 256, y + h), x:x + w] = np.clip(o * (1 - al) + white * al + 0.5, 0, 255).astype(np.uint8)
+    _EDGES["m"] = alpha > 0
+    return k
 
 
 def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken=None) -> list:
@@ -3565,7 +4510,6 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
         inn = erode_(F, np.ones((7, 7), np.uint8))[1:-1, 1:-1] > 0
         F = F[1:-1, 1:-1] > 0
         area = int(sum_(F))
-        # a bubble: the finder says so, or it is a plain box or oval with a drawn outline. A panel with a figure in it, a patch of sky, are none
         bub = any(q[0] == "bubble" and max(0, min(x + w, q[2] + q[4]) - max(x, q[2])) * max(0, min(y + h, q[3] + q[5]) - max(y, q[3])) >= 0.5 * max(w * h, q[4] * q[5]) for q in hits)
         hull = cv2.contourArea(cv2.convexHull(max(cts, key=cv2.contourArea)))
         s2 = (slice(max(0, y - 5), y + h + 5), slice(max(0, x - 5), x + w + 5))
@@ -3575,21 +4519,19 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
         drawn = float(mean_(lo[s2][ring] < 170))
         near_ = erode_(lo[s2], np.ones((9, 9), np.uint8))
         edge_ = (dilate_(F2, np.ones((3, 3), np.uint8)) > 0) & (F2 == 0)
-        lined = float(mean_(near_[edge_[:near_.shape[0], :near_.shape[1]]] < 170))      # how much of the edge has a drawn line; a glow or a shaded wall fades away without one
+        lined = float(mean_(near_[edge_[:near_.shape[0], :near_.shape[1]]] < 170))  # how much of the edge has a drawn line; a glow or a shaded wall fades away without one
         if drawn < 0.3 or lined < 0.8 or area < 0.75 * hull and int(sum_((lo[s] < 170) & F)) > 0.35 * area:
-            continue                                              # no outline round it, or no more than the white rim of the letters themselves
+            continue  # no outline round it, or no more than the white rim of the letters themselves
         if not bub:
             if not any(q[0] == "text" for q in hh) and not (area >= 0.95 * cv2.contourArea(cv2.convexHull(max(cts, key=cv2.contourArea))) and h < 0.7 * w):
-                continue                                          # a sound effect on a pale background: on the drawing, it stays
+                continue  # a sound effect on a pale background: on the drawing, it stays
             if area < 0.86 * hull or drawn < 0.55:
                 continue
-        # room round it: a letter may lie across the outline
         e0, e1, e2, e3 = min(30, y), min(30, H - y - h), min(30, x), min(30, W - x - w)
         F = np.pad(F, ((e0, e1), (e2, e3)))
         inn = np.pad(inn, ((e0, e1), (e2, e3)))
         x, y, w, h = x - e2, y - e0, w + e2 + e3, h + e0 + e1
         s = (slice(y, y + h), slice(x, x + w))
-        # the Japanese has to stand in the bubble with all its parts: a word that sticks out of it would be left behind in half
         Fg = dilate_(F.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         said = np.zeros((h, w), bool)
         half = False
@@ -3598,11 +4540,11 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
             if q[1] < 0.3 or a1 <= a0 or b1 <= b0:
                 continue
             said[max(0, b0 - 6):b1 + 6, max(0, a0 - 6):a1 + 6] = True
-        cw = min(81, 2 * (min(w, h) // 3) + 1)                      # the bays of the shape: a letter that touches the outline cuts one into it
-        bay = cv2.morphologyEx(np.pad(F, cw).astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (cw, cw)))[cw:-cw, cw:-cw] > 0
+        cw = min(81, 2 * (min(w, h) // 3) + 1)  # the bays of the shape: a letter that touches the outline cuts one into it
+        bay = morph_(np.pad(F, cw).astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (cw, cw)))[cw:-cw, cw:-cw] > 0
         ed0 = (ge[s] < 150).astype(np.uint8)
         n0, l0, s0, _ = components_(ed0, connectivity=8)
-        big0 = np.zeros(n0, bool)                                   # the outline as the English page draws it: long strokes, or strokes that leave the window
+        big0 = np.zeros(n0, bool)  # the outline as the English page draws it: long strokes, or strokes that leave the window
         for v in range(1, n0):
             big0[v] = s0[v][0] <= 1 or s0[v][1] <= 1 or s0[v][0] + s0[v][2] >= w - 1 or s0[v][1] + s0[v][3] >= h - 1 or s0[v][2] > 0.6 * w or s0[v][3] > 0.6 * h
         line = dilate_(big0[l0].astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
@@ -3622,7 +4564,7 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
             if tracing():
                 say("HANGS", (x, y, w, h), (bx, by, bw_, bh_, ba), int(inb[v]), round(wh4, 2), round(sd4, 2))
             if wh4 >= 0.5 and sd4 >= 0.6 and max(bw_ / w, bh_ / h) < 0.7 and bx > 0 and by > 0 and bx + bw_ < w and by + bh_ < h:
-                more[by:by + bh_, bx:bx + bw_] |= m.astype(np.uint8)      # a letter that hangs on the outline
+                more[by:by + bh_, bx:bx + bw_] |= m.astype(np.uint8)  # a letter that hangs on the outline
             elif inb[v] >= 60 and wh4 >= 0.35 and sd4 >= 0.4:
                 half = True
         if more.any() and not half:
@@ -3655,12 +4597,12 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
             tt = np.unique(le[grow][dilate_((lj[grow] == v).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0])
             twin = sum(int(se[t][4]) for t in tt if t)
             back = 0.0
-            if fit >= 0.72 and 0.5 * va <= twin <= 1.7 * va + 12:          # and the other way round: the English stroke has to lie on this one, all of it
+            if fit >= 0.72 and 0.5 * va <= twin <= 1.7 * va + 12:  # and the other way round: the English stroke has to lie on this one, all of it
                 near = dilate_(np.pad((lj[max(0, vy - 8):vy + vh + 8, max(0, vx - 8):vx + vw + 8] == v), 0).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                 tw = np.isin(le[max(0, vy - 8):vy + vh + 8, max(0, vx - 8):vx + vw + 8], tt[tt > 0])
                 back = float(sum_((tw & near))) / max(1, twin)
             hue = float(np.median((max3(ci[q]).astype(np.int16) - cl[q])[m]))
-            if back >= 0.85 and tt.size:                             # lying on each other by chance is not the same stroke: the ends have to agree as well
+            if back >= 0.85 and tt.size:  # lying on each other by chance is not the same stroke: the ends have to agree as well
                 bx = np.array([se[t][:4] for t in tt if t])
                 e4 = (bx[:, 0].min(), bx[:, 1].min(), (bx[:, 0] + bx[:, 2]).max(), (bx[:, 1] + bx[:, 3]).max())
                 if max(abs(e4[0] - vx), abs(e4[1] - vy), abs(e4[2] - vx - vw), abs(e4[3] - vy - vh)) > 5 or hue > 60 or float(mean_(said[q][m])) >= 0.5:
@@ -3668,12 +4610,11 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
             blk = m & (max3(ci[q]) < 90)
             nblk = int(sum_(blk))
             if nblk >= 40 and float(mean_(ed[q][blk])) >= 0.6 and twin >= 0.5 * nblk and va > 1.6 * nblk:
-                back = 1.0                                        # a coloured thing with the black outline the English page has too: a drawing
-            if back >= 0.85 and va >= 60 or float(mean_(said[q][m])) < 0.5 and va >= 90:             # the same stroke, or no lettering at all (a leaf, a drop)
+                back = 1.0  # a coloured thing with the black outline the English page has too: a drawing
+            if back >= 0.85 and va >= 60 or float(mean_(said[q][m])) < 0.5 and va >= 90:  # the same stroke, or no lettering at all (a leaf, a drop)
                 art[q] |= m
                 continue
             jr.append((q, m, va, rim, float(mean_(same[q][m]))))
-        # the English lettering: everything dark inside the English page's own bubble at this place (its outline is drawn a little differently and may reach past ours)
         gv = lg[s][F & (lg[s] > 0)]
         if len(gv) < 0.4 * area:
             continue
@@ -3687,7 +4628,7 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
             G = G[1:-1, 1:-1] > 0
             if int(sum_((G[max(0, y - gy):max(0, y + h - gy), max(0, x - gx):max(0, x + w - gx)]))) < 0.75 * int(sum_(G)):
                 G = None
-        if G is None:                                             # its bubble is open there, or runs into another: the place of ours is looked at
+        if G is None:  # its bubble is open there, or runs into another: the place of ours is looked at
             G, gx, gy, gw, gh = F, x, y, w, h
         sgk = (slice(gy, gy + gh), slice(gx, gx + gw))
         artf = np.zeros((H, W), bool) if art.any() else None
@@ -3708,7 +4649,7 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
                 body = float(cv2.distanceTransform(np.pad(m.astype(np.uint8), 1), cv2.DIST_L2, 3).max())
                 if va < 60 or body < 4.0 and max(vw, vh) > 50:
                     continue
-                er = None                                         # a letter runs into the outline there
+                er = None  # a letter runs into the outline there
                 break
             er.append((q, m, va, 1.0, max(vw, vh)))
         if er is None:
@@ -3727,16 +4668,15 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
         if new:
             nn, _, sn, _ = components_(((ol < 120) & ~same & F).astype(np.uint8), connectivity=8)
             nl = int(sum_((sn[1:, 4] >= 40) & (np.maximum(sn[1:, 2], sn[1:, 3]) >= 11)))
-        stuck = stay >= max(90, 0.12 * japan) and not (new >= 0.5 * eng and stay < 0.5 * japan)      # all its words are in: what is left is a sound effect beside it
+        stuck = stay >= max(90, 0.12 * japan) and not (new >= 0.5 * eng and stay < 0.5 * japan)  # all its words are in: what is left is a sound effect beside it
         short = nl > 0 and (nl <= 0.65 * len(big) and eng > 1.42 * new)
         if tracing() and (stuck or short):
             say("WHOLE", (x, y, w, h), "japanese", japan, "still", stay, "english", eng, "laid", new, "letters", len(big), nl, "ok", ok, why, "rim", [round(q[3], 1) for q in jr if q[3] < 0.95][:4])
         there = np.concatenate([min3(out[gy + q[0][0].start:gy + q[0][0].stop, gx + q[0][1].start:gx + q[0][1].stop])[q[1]] for q in er])
         if float(mean_(there < 150)) > 0.85 and stay < 1.3 * eng:
-            continue                                              # both pages have the very same mark there ("!", "...")
+            continue  # both pages have the very same mark there ("!", "...")
         if not ok or not stuck:
             continue
-        # everything else in the bubble has to be paper: a panel with a figure in it is no bubble
         rest = F & ~art
         for q, m, *_ in jr:
             rest[q] &= ~m
@@ -3748,13 +4688,12 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
                 say("WHOLE", (x, y, w, h), "the paper is tinted")
             continue
         if float(mean_((ge[s] >= 225)[F & ~(dilate_(eb.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0)])) < 0.88:
-            continue                                              # the English page has no white paper there
+            continue  # the English page has no white paper there
         soft = int(sum_(((ge[sgk] < 175) & G)))
         if soft > 2.4 * max(1, int(sum_(npx))):
-            continue                                              # thin or faint writing on the English page: it would come out in pieces
+            continue  # thin or faint writing on the English page: it would come out in pieces
         if any(q[3] < 0.35 and q[2] > 200 and q[4] >= 0.6 for q in jr):
-            continue                                              # a stroke that runs into the outline: part of the drawing
-        # where it goes: its own place when it stands free there, otherwise the roomiest place, a little smaller if it has to be
+            continue  # a stroke that runs into the outline: part of the drawing
         ink = np.zeros((gh, gw), np.uint8)
         for q, m, *_ in er:
             ink[q] |= m.astype(np.uint8)
@@ -3804,7 +4743,7 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
         wipe &= ~((erode_(np.pad(F, 1).astype(np.uint8), np.ones((3, 3), np.uint8))[1:-1, 1:-1] == 0) & (cl < 236))
         keep_ = oi.copy()
         oi[wipe] = 255
-        if more.any():                                            # colour of the letter that lay on the outline itself: the line is black there, as the English page has it
+        if more.any():  # colour of the letter that lay on the outline itself: the line is black there, as the English page has it
             tip = (dilate_(more, np.ones((41, 41), np.uint8)) > 0) & line & (max3(ci).astype(np.int16) - cl > 60) & said
             oi[tip] = gi[tip][:, None]
         p, ox, oy, _ = put
@@ -3815,7 +4754,7 @@ def whole_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, taken
         left_ = (min3(oi) < 165) & (erode_(np.pad(F, 1).astype(np.uint8), np.ones((9, 9), np.uint8))[1:-1, 1:-1] > 0) & ~(dilate_(mine_, np.ones((3, 3), np.uint8)) > 0) & ~line & (said | ~art)
         nl_, _, sl_, _ = components_(left_.astype(np.uint8), connectivity=8)
         if any(int(t[4]) >= 18 for t in sl_[1:]):
-            oi[...] = keep_                                       # something of the old lettering would be left standing beside the new: then rather nothing
+            oi[...] = keep_  # something of the old lettering would be left standing beside the new: then rather nothing
             if tracing():
                 say("WHOLE", (x, y, w, h), "taken back: scraps")
             continue
@@ -3866,7 +4805,6 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
         ys, xs = ys[q], xs[q]
         blocks.append([ys, xs, r])
         owner.setdefault(r, []).append(len(blocks) - 1)
-    # blocks that stand in one and the same room (no neck between them) belong together: a staggered "Well ... / uh ..." keeps its step
     for r, ids in owner.items():
         if r == 0:
             continue
@@ -3883,7 +4821,7 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
                         continue
                     ya, xa, yb, xb = blocks[a][0] - ry, blocks[a][1] - rx, blocks[b][0] - ry, blocks[b][1] - rx
                     pa, pb = (int(ya.min() + ya.max()) // 2, int(xa.min() + xa.max()) // 2), (int(yb.min() + yb.max()) // 2, int(xb.min() + xb.max()) // 2)
-                    if abs(pa[0] - pb[0]) >= abs(pa[1] - pb[1]):          # one above the other
+                    if abs(pa[0] - pb[0]) >= abs(pa[1] - pb[1]):  # one above the other
                         lo_, hi_ = (a, b) if pa[0] < pb[0] else (b, a)
                         c0, c1 = int((blocks[lo_][0] - ry).max()), int((blocks[hi_][0] - ry).min())
                         run = reg
@@ -3907,7 +4845,7 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
                     p0, p1 = (pa[0], pb[0]) if run is reg else (pa[1], pb[1])
                     ov = min(ya.max(), yb.max()) - max(ya.min(), yb.min())
                     tiny = min((int(np.ptp(q[0])), int(np.ptp(q[1]))) for q in ((ya, xa), (yb, xb)))
-                    tail = run is not reg and c1 - c0 <= 45 and ov > 0.6 * tiny[0] and tiny[0] < 70 and tiny[1] < 90 and neck > 0      # a "!!" that stands a little apart from its line
+                    tail = run is not reg and c1 - c0 <= 45 and ov > 0.6 * tiny[0] and tiny[0] < 70 and tiny[1] < 90 and neck > 0  # a "!!" that stands a little apart from its line
                     if inside or tail or neck >= 0.88 * min(wide(p0), wide(p1)) and neck > 0:
                         blocks[a][0] = np.concatenate([blocks[a][0], blocks[b][0]])
                         blocks[a][1] = np.concatenate([blocks[a][1], blocks[b][1]])
@@ -3922,10 +4860,9 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
         x0, x1, y0, y1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
         bw, bh = x1 - x0, y1 - y0
         if hits and not any(q[1] >= 0.3 and rx - 10 <= q[2] + q[4] / 2 <= rx + rw + 10 and ry - 10 <= q[3] + q[5] / 2 <= ry + rh + 10 for q in hits):
-            continue                                              # the text finder sees no lettering here on the Japanese page: an eye, a mark of the drawing
+            continue  # the text finder sees no lettering here on the Japanese page: an eye, a mark of the drawing
         if r == 0 or rx <= 1 or ry <= 1 or rx + rw >= W - 1 or ry + rh >= H - 1 or ra > 0.10 * H * W or ra > 14.0 * bw * bh + 6000:
-            continue                                              # not a closed bubble or box
-        # all of the lettering has to be in the block: a letter that touches the outline, or one that stands where an old one stood, may not stay behind
+            continue  # not a closed bubble or box
         q0 = (slice(max(0, y0 - 26), y1 + 26), slice(max(0, x0 - 26), x1 + 26))
         mine = np.zeros((q0[0].stop - q0[0].start, q0[1].stop - q0[1].start), np.uint8)
         mine = mine[:out[q0].shape[0], :out[q0].shape[1]]
@@ -3953,16 +4890,19 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
             continue
         reg = lr[ry:ry + rh, rx:rx + rw] == r
         if int(sum_((reg & (min3(C_in[ry:ry + rh, rx:rx + rw]) < 120) & (lo[ry:ry + rh, rx:rx + rw] > 200)))) + int(sum_((L[ry:ry + rh, rx:rx + rw] & reg & (min3(C_in[ry:ry + rh, rx:rx + rw]) < 120)))) < 60:
-            continue                                              # no Japanese was taken out here: a stroke of the drawing, not lettering
+            continue  # no Japanese was taken out here: a stroke of the drawing, not lettering
         many = len(owner[r]) > 1
         cts, _ = cv2.findContours(reg.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cc = max(cts, key=cv2.contourArea)
-        plain = cv2.contourArea(cc) >= 0.93 * max(1.0, cv2.contourArea(cv2.convexHull(cc)))          # a box or an oval; anything else may be a panel with a figure in it
-        if many:                                                  # other lettering on the same white shape is a wall
+        plain = cv2.contourArea(cc) >= 0.93 * max(1.0, cv2.contourArea(cv2.convexHull(cc)))  # a box or an oval; anything else may be a panel with a figure in it
+        if many:  # other lettering on the same white shape is a wall
             for o in owner[r]:
                 if o != k:
                     oy, ox = blocks[o][:2]
-                    reg[oy.min() - ry:oy.max() + 1 - ry, ox.min() - rx:ox.max() + 1 - rx] = False
+                    px = 0                                        # beside it: most of the room between the two stays (it is where their bubbles meet)
+                    if min(oy.max(), y1) - max(oy.min(), y0) > 0:
+                        px = max(0, int(min(60, 0.7 * max(ox.min() - x1, x0 - ox.max()))))
+                    reg[oy.min() - ry:oy.max() + 1 - ry, max(0, ox.min() - rx - px):ox.max() + 1 - rx + px] = False
         X0, X1, Y0, Y1 = x0 - rx, x1 - rx, y0 - ry, y1 - ry
         cx, cy = (X0 + X1) // 2, (Y0 + Y1) // 2
         lft = np.zeros((rh, rw), np.int32); rgt = np.zeros((rh, rw), np.int32)
@@ -3974,7 +4914,7 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
         dt = cv2.distanceTransform(np.pad(reg, 1).astype(np.uint8), cv2.DIST_L2, 3)[1:-1, 1:-1]
         sel = np.linspace(0, len(ys) - 1, min(4000, len(ys))).astype(int)
         py, px = ys[sel] - ry, xs[sel] - rx
-        ex = np.concatenate([[np.argmin(xs), np.argmax(xs), np.argmin(ys), np.argmax(ys)]])      # the outermost points always count
+        ex = np.concatenate([[np.argmin(xs), np.argmax(xs), np.argmin(ys), np.argmax(ys)]])  # the outermost points always count
         py, px = np.concatenate([py, ys[ex] - ry]), np.concatenate([px, xs[ex] - rx])
 
         def gaps(sx, sy):
@@ -3989,10 +4929,9 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
                 return None
             l, rr = lft[a:b, mx][rows], rgt[a:b, mx][rows]
             t, bb = top[my, c:d][cols], bot[my, c:d][cols]
-            # half what the walls are on the whole, half the wall that comes closest
             ml = 0.5 * float(np.median(l)) + 0.5 * float(np.percentile(l, 90)); mr = 0.5 * float(np.median(rr)) + 0.5 * float(np.percentile(rr, 10))
             mt = 0.5 * float(np.median(t)) + 0.5 * float(np.percentile(t, 90)); mb = 0.5 * float(np.median(bb)) + 0.5 * float(np.percentile(bb, 10))
-            return (ml + mr) / 2.0 - (X0 + X1) / 2.0, (mt + mb) / 2.0 - (Y0 + Y1) / 2.0, mr - ml, mb - mt      # the shift that would put it in the middle here, the room
+            return (ml + mr) / 2.0 - (X0 + X1) / 2.0, (mt + mb) / 2.0 - (Y0 + Y1) / 2.0, mr - ml, mb - mt  # the shift that would put it in the middle here, the room
 
         def cost(sx, sy):
             q = gaps(sx, sy)
@@ -4011,7 +4950,7 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
         g0 = gaps(0, 0)
         if g0 is None or g0[2] > 3.2 * bw + 80 or g0[3] > 7.0 * bh + 80:
             continue
-        new_ = any(q[0] - 10 <= rx + rw / 2 <= q[0] + q[2] + 10 and q[1] - 10 <= ry + rh / 2 <= q[1] + q[3] + 10 for q in fresh)          # laid down a moment ago, never centred yet
+        new_ = any(q[0] - 10 <= rx + rw / 2 <= q[0] + q[2] + 10 and q[1] - 10 <= ry + rh / 2 <= q[1] + q[3] + 10 for q in fresh)  # laid down a moment ago, never centred yet
         if not plain and not new_ and (abs(g0[1]) > 56 and not many or abs(g0[0]) > 44):
             continue
         base = cost(0, 0)
@@ -4020,7 +4959,7 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
         lim = 130
         ty = max(-lim, min(lim, ty))
         if abs(g0[1]) > (rh - bh) / 2.0 + 12:
-            ty = 0                                                # further than the bubble has room: the lettering fills two rooms of it, one above the other
+            ty = 0  # further than the bubble has room: the lettering fills two rooms of it, one above the other
         for sy in sorted({0, ty} | {int(round(ty * f / 12.0)) for f in range(0, 15)}):
             if abs(sy) > lim:
                 continue
@@ -4036,7 +4975,6 @@ def settle_words(out: np.ndarray, C_in: np.ndarray, keep=(), fresh=(), hits=None
             say("SETTLE", (rx, ry, rw, rh), x0, y0, bw, bh, "of", len(owner[r]), "off %.0f %.0f" % (g0[0], g0[1]), "clear %.0f" % c00, "cost %.0f -> %.0f" % (base, best), "move", bs)
         if base - best < 4.0 or max(abs(bs[0]), abs(bs[1])) < 3:
             continue
-        # cut out and lay down again
         zx0, zx1, zy0, zy1 = max(0, x0 - 4), min(W, x1 + 4), max(0, y0 - 4), min(H, y1 + 4)
         mk = np.zeros((zy1 - zy0, zx1 - zx0), np.uint8)
         mk[ys - zy0, xs - zx0] = 1
@@ -4072,16 +5010,16 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
         f = float(mean_((df[b] > 60)[ink]))
         if tracing():
             say('UNDO?', "", (X0, Y0, X1 - X0, Y1 - Y0), round(f, 2), 'paper', paper, 'ink', int(sum_(ink)), 'sure', round(float(mean_(sure[b])), 2) if sure is not None else None)
-        whole_ = any(max(0, min(X1, q[0] + q[2]) - max(X0, q[0])) * max(0, min(Y1, q[1] + q[3]) - max(Y0, q[1])) >= 0.7 * (X1 - X0) * (Y1 - Y0) for q in made)      # its words were checked: every letter is there
-        if f >= 0.5 and paper > 150 and not whole_:       # wiped, and next to nothing put in its place (only the dots of a sentence, say)
+        whole_ = any(max(0, min(X1, q[0] + q[2]) - max(X0, q[0])) * max(0, min(Y1, q[1] + q[3]) - max(Y0, q[1])) >= 0.7 * (X1 - X0) * (Y1 - Y0) for q in made)  # its words were checked: every letter is there
+        if f >= 0.5 and paper > 150 and not whole_:  # wiped, and next to nothing put in its place (only the dots of a sentence, say)
             pd_ = int(max(60, 0.6 * max(X1 - X0, Y1 - Y0)))
             e_ = (slice(max(0, Y0 - pd_), Y1 + pd_), slice(max(0, X0 - 60), X1 + 60))
             nm_ = (df[e_] > 60) & (max3(out[e_]) < 130)
-            for q in hits:                                         # the words of the bubbles round it do not count
+            for q in hits:  # the words of the bubbles round it do not count
                 if q[0] in ("text", "bubble") and q[1] >= 0.35 and max(0, min(X1, q[2] + q[4]) - max(X0, q[2])) * max(0, min(Y1, q[3] + q[5]) - max(Y0, q[3])) < 0.2 * min(q[4] * q[5], (X1 - X0) * (Y1 - Y0)):
                     nm_[max(0, q[3] - e_[0].start):max(0, q[3] + q[5] - e_[0].start), max(0, q[2] - e_[1].start):max(0, q[2] + q[4] - e_[1].start)] = False
             nb_ = int(sum_(nm_))
-            for q in [q_[2:6] for q_ in hits if q_[0] == "bubble" and q_[1] >= 0.25] + [q_[:4] for q_ in boxes]:      # the English may stand elsewhere in the same (tall) bubble
+            for q in [q_[2:6] for q_ in hits if q_[0] == "bubble" and q_[1] >= 0.25] + [q_[:4] for q_ in boxes]:  # the English may stand elsewhere in the same (tall) bubble
                 bx_, by_, bw_, bh_ = (int(v) for v in q[:4])
                 if max(0, min(X1, bx_ + bw_) - max(X0, bx_)) * max(0, min(Y1, by_ + bh_) - max(Y0, by_)) >= 0.7 * (X1 - X0) * (Y1 - Y0):
                     qb_ = (slice(max(0, by_), by_ + bh_), slice(max(0, bx_), bx_ + bw_))
@@ -4091,7 +5029,7 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
                             m9_[max(0, t[3] - 12 - qb_[0].start):max(0, t[3] + t[5] + 12 - qb_[0].start), max(0, t[2] - 40 - qb_[1].start):max(0, t[2] + t[4] + 40 - qb_[1].start)] = False
                     n9_ = int(sum_(m9_))
                     if ge is not None and n9_ >= 60 and n9_ >= 0.6 * int(sum_((ge[qb_][8:-8, 8:-8] < 130))):
-                        n9_ = 10 ** 9                              # as much as the English page has there ("...", "--")
+                        n9_ = 10 ** 9  # as much as the English page has there ("...", "--")
                     nb_ = max(nb_, n9_)
             if tracing():
                 say('NB', nb_, int(sum_(nm_)), int(sum_(ink)))
@@ -4101,7 +5039,7 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
                 q_ = (slice(max(0, Y0 - 12), Y1 + 12), slice(max(0, X0 - 12), X1 + 12))
                 out[q_] = C_in[q_]
                 text_layer[q_] = 0
-                d_ = np.zeros((H, W), bool)                        # the few marks that had been put near it
+                d_ = np.zeros((H, W), bool)  # the few marks that had been put near it
                 d_[e_] = df[e_] > 0
                 for q in hits:
                     if q[0] == "text" and q[1] >= 0.3 and not (q[2] < X1 and q[2] + q[4] > X0 and q[3] < Y1 and q[3] + q[5] > Y0):
@@ -4110,7 +5048,7 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
                 text_layer[d_] = 0
                 back.append((X0, Y0, X1 - X0, Y1 - Y0, "the English words do not fit here, left as it was"))
                 continue
-        if f >= 0.5 and paper > 200:                               # a row of old dots beside the words, just outside the finder's box
+        if f >= 0.5 and paper > 200:  # a row of old dots beside the words, just outside the finder's box
             e_ = (slice(max(0, Y0 - 12), min(H, Y1 + 12)), slice(max(0, X0 - 48), min(W, X1 + 48)))
             od_ = ((gcc[e_] < 170) & (df[e_] <= 60)).astype(np.uint8)
             no_, lo_, so_, _ = components_(od_, connectivity=8)
@@ -4125,24 +5063,24 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
                     out[e_][(dilate_(me_.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (text_layer[e_] <= 0.02)] = 255
         if not 0.02 < f < 0.5 or sure is not None and float(mean_(sure[b])) > 0.1:
             continue
-        new = int(sum_(((df[b] > 60) & ~ink)))                     # new black where there was paper
+        new = int(sum_(((df[b] > 60) & ~ink)))  # new black where there was paper
         inbox = _in_box((X0, Y0, X1 - X0, Y1 - Y0), hits, 0.6, 0.4)
         if tracing():
             say("PARTIAL?", "", (X0, Y0, X1 - X0, Y1 - Y0), round(f, 2), "new", new, "box", inbox)
-        if inbox and new > 0.05 * int(sum_(ink)) and paper > 200 and ge is not None:      # the English is in, some of the old letters still stand free on white: they go
+        if inbox and new > 0.05 * int(sum_(ink)) and paper > 200 and ge is not None:  # the English is in, some of the old letters still stand free on white: they go
             h9_ = (slice(max(0, Y0 - 10), min(H, Y1 + 10)), slice(max(0, X0 - 50), min(W, X1 + 50)))
-            tg_ = (ge[h9_] < 130) & (gcc[h9_] >= 200)              # English ink on what is paper here: how much of it is there?
+            tg_ = (ge[h9_] < 130) & (gcc[h9_] >= 200)  # English ink on what is paper here: how much of it is there?
             for t in hits:
                 if t[0] == "text" and t[1] >= 0.35 and max(0, min(X1, t[2] + t[4]) - max(X0, t[2])) * max(0, min(Y1, t[3] + t[5]) - max(Y0, t[3])) < 0.2 * min(t[4] * t[5], (X1 - X0) * (Y1 - Y0)):
                     tg_[max(0, t[3] - h9_[0].start):max(0, t[3] + t[5] - h9_[0].start), max(0, t[2] - h9_[1].start):max(0, t[2] + t[4] - h9_[1].start)] = False
             f2_ = int(sum_(((df[h9_] > 60) & (max3(out[h9_]) < 140)))) / max(1, int(sum_(tg_)))
-            if f2_ < 0.6 and sum_(tg_) > 300 and not whole_:                           # most of the old words are still there under some English letters: all of it goes back
+            if f2_ < 0.6 and sum_(tg_) > 300 and not whole_:  # most of the old words are still there under some English letters: all of it goes back
                 bb_ = max([q for q in hits if q[0] == "bubble" and q[1] >= 0.3 and max(0, min(X1, q[2] + q[4]) - max(X0, q[2])) * max(0, min(Y1, q[3] + q[5]) - max(Y0, q[3])) >= 0.6 * (X1 - X0) * (Y1 - Y0)], key=lambda q: q[4] * q[5], default=None)
                 if bb_ is not None:
                     u_ = [min(X0, bb_[2]) - 4, min(Y0, bb_[3]) - 4, max(X1, bb_[2] + bb_[4]) + 4, max(Y1, bb_[3] + bb_[5]) + 4]
                     q_ = (slice(max(0, u_[1]), u_[3]), slice(max(0, u_[0]), u_[2]))
                     m_ = np.ones(out[q_].shape[:2], bool)
-                    for t in hits:                                 # the words of other places in the same box stay
+                    for t in hits:  # the words of other places in the same box stay
                         if t[0] == "text" and t[1] >= 0.35 and max(0, min(X1, t[2] + t[4]) - max(X0, t[2])) * max(0, min(Y1, t[3] + t[5]) - max(Y0, t[3])) < 0.2 * min(t[4] * t[5], (X1 - X0) * (Y1 - Y0)):
                             m_[max(0, t[3] - 10 - q_[0].start):max(0, t[3] + t[5] + 10 - q_[0].start), max(0, t[2] - 30 - q_[1].start):max(0, t[2] + t[4] + 30 - q_[1].start)] = False
                     out[q_][m_] = C_in[q_][m_]
@@ -4168,7 +5106,7 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
                 out[e_][z_] = 255
             continue
         if inbox and (f > 0.3 or new > 0.15 * int(sum_(ink))):
-            continue                                              # a bubble with English in it has its own check
+            continue  # a bubble with English in it has its own check
         P = 160
         w_ = (slice(max(0, Y0 - P), min(H, Y1 + P)), slice(max(0, X0 - P), min(W, X1 + P)))
         ch = df[w_] > 0
@@ -4178,7 +5116,7 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
             m = ch & (dilate_(me.astype(np.uint8), np.ones((13, 13), np.uint8)) > 0)
         else:
             for q in hits:
-                if q[1] >= 0.4 and (q[0] == "bubble" or q[0] == "text" and not (q[2] < X1 and q[2] + q[4] > X0 and q[3] < Y1 and q[3] + q[5] > Y0)):      # other words are not touched
+                if q[1] >= 0.4 and (q[0] == "bubble" or q[0] == "text" and not (q[2] < X1 and q[2] + q[4] > X0 and q[3] < Y1 and q[3] + q[5] > Y0)):  # other words are not touched
                     ch[max(0, q[3] - w_[0].start):max(0, q[3] + q[5] - w_[0].start), max(0, q[2] - w_[1].start):max(0, q[2] + q[4] - w_[1].start)] = False
             ch |= (dilate_(me.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0) & (df[w_] > 0)
             _, l_ = labels_(dilate_(ch.astype(np.uint8), np.ones((25, 25), np.uint8)))
@@ -4188,7 +5126,7 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
         text_layer[w_][m] = 0
         back.append((X0, Y0, X1 - X0, Y1 - Y0, "only part of the English fits here, left as it was"))
     df = max3(cv2.absdiff(C_in, out))
-    for X0, Y0, X1, Y1, p_ in _merge_boxes(hits, "sfx", 0.4) if ge is not None else []:      # a bubble whose sound effect was wiped without the English one coming in its place
+    for X0, Y0, X1, Y1, p_ in _merge_boxes(hits, "sfx", 0.4) if ge is not None else []:  # a bubble whose sound effect was wiped without the English one coming in its place
         X0, Y0, X1, Y1 = max(0, int(X0)), max(0, int(Y0)), min(W, int(X1)), min(H, int(Y1))
         b_ = [q for q in hits if q[0] == "bubble" and q[1] >= 0.3 and max(0, min(X1, q[2] + q[4]) - max(X0, q[2])) * max(0, min(Y1, q[3] + q[5]) - max(Y0, q[3])) >= 0.75 * (X1 - X0) * (Y1 - Y0) and q[4] * q[5] <= 5 * (X1 - X0) * (Y1 - Y0)]
         if not b_:
@@ -4199,7 +5137,7 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
             continue
         q = max(b_, key=lambda t: t[1])
         z = (slice(max(0, int(q[3]) - 6), int(q[3] + q[5]) + 6), slice(max(0, int(q[2]) - 6), int(q[2] + q[4]) + 6))
-        fr = min3(C_in[z]) < 170                             # outline and drawing round it: not where the old letters were
+        fr = min3(C_in[z]) < 170  # outline and drawing round it: not where the old letters were
         me = np.zeros(fr.shape, bool)
         me[Y0 - z[0].start:Y1 - z[0].start, X0 - z[1].start:X1 - z[1].start] = True
         eng = int(sum_(((ge[z] < 120) & me)))
@@ -4215,14 +5153,14 @@ def undo_partial(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarray
             text_layer[z][m] = 0
             back.append((X0, Y0, X1 - X0, Y1 - Y0, "the English words do not fit here, left as it was"))
     df = max3(cv2.absdiff(C_in, out))
-    for X0, Y0, X1, Y1, p_ in _merge_boxes(hits, "sfx", 0.3):      # a sound effect on the drawing of which a part was wiped or lettered: it is left alone, all of it
+    for X0, Y0, X1, Y1, p_ in _merge_boxes(hits, "sfx", 0.3):  # a sound effect on the drawing of which a part was wiped or lettered: it is left alone, all of it
         X0, Y0, X1, Y1 = max(0, int(X0)), max(0, int(Y0)), min(W, int(X1)), min(H, int(Y1))
         if _in_box((X0, Y0, X1 - X0, Y1 - Y0), hits, 0.4, 0.3) or any(q[0] == "text" and q[1] >= 0.4 and max(0, min(X1, q[2] + q[4]) - max(X0, q[2])) * max(0, min(Y1, q[3] + q[5]) - max(Y0, q[3])) > 0.2 * (X1 - X0) * (Y1 - Y0) for q in hits):
             continue
         b = (slice(Y0, Y1), slice(X0, X1))
         if int(sum_((df[b] > 60))) < (40 if p_ >= 0.5 else 12) or sure is not None and float(mean_(sure[b])) > 0.02:
             continue
-        if p_ < 0.5:                                               # (a weak find counts only where the old letters are still there on the whole)
+        if p_ < 0.5:  # (a weak find counts only where the old letters are still there on the whole)
             i9 = min3(c[b]) < 170
             if not i9.any() or float(mean_((df[b] > 60)[i9])) > 0.5:
                 continue
@@ -4256,7 +5194,7 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
     boxes = []
     for n, p, x, y, w, h in sorted(hits, key=lambda t: -t[1]):
         if n == "sfx" and not _in_box((x, y, w, h), hits, low=0.5):
-            continue                                              # a sound effect on the drawing is never touched, only one inside a text box
+            continue  # a sound effect on the drawing is never touched, only one inside a text box
         if n not in ("text", "sfx") or p < (0.25 if n == "text" else 0.3) or w < 10 or h < 10 or w * h > 0.06 * H * W:
             continue
         for b in boxes:
@@ -4281,13 +5219,12 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
         white = mn >= 232
         nonw = bx & ~white
         if int(sum_(nonw)) < 30 or float(mean_((max3(np.abs(o - c)) <= 30)[nonw])) < 0.9:
-            continue                                              # nothing there, or already dealt with
-        # the colour page already has the same marks as the English page there (an exclamation mark, a number, drops of water): nothing to put in
+            continue  # nothing there, or already dealt with
         nk_, lk_, sk_, _ = components_((mx < 130).astype(np.uint8), connectivity=8)
         bk_ = np.bincount(lk_[bx], minlength=nk_)
-        ink_c = (np.isin(lk_, [i for i in range(1, nk_) if bk_[i] >= 0.95 * sk_[i, 4]]) & bx).astype(np.float32)      # whole marks inside the box, never the black round a bubble
+        ink_c = (np.isin(lk_, [i for i in range(1, nk_) if bk_[i] >= 0.95 * sk_[i, 4]]) & bx).astype(np.float32)  # whole marks inside the box, never the black round a bubble
         if sum_(ink_c) < 0.5 * float(sum_((bx & (mn < 200) & (np.isin(lk_, [i for i in range(1, nk_) if bk_[i] < 0.95 * sk_[i, 4]]) == 0)))):
-            ink_c[:] = 0                                          # coloured lettering: Japanese
+            ink_c[:] = 0  # coloured lettering: Japanese
         ink_e = (ge[max(0, oy - 16):sl[0].stop + 16, max(0, ox - 16):sl[1].stop + 16] < 130).astype(np.uint8)
         if sum_(ink_c) >= 20 and min(y1 - y0, x1 - x0) >= 8:
             tp_ = ink_c[y0 - oy:y1 - oy, x0 - ox:x1 - ox]
@@ -4306,12 +5243,12 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
         S = None
         if n > 1 and cnt.max() >= 0.12 * sum_(bx):
             W1 = (lab == int(cnt.argmax())).astype(np.uint8)
-            for i in nonzero_(cnt >= 40)[0]:                    # the counters of the letters
+            for i in nonzero_(cnt >= 40)[0]:  # the counters of the letters
                 W1 |= (lab == i).astype(np.uint8)
             W1 = morph_(np.pad(W1, 12), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))[12:-12, 12:-12]
             cn, _ = cv2.findContours(W1, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
             S = np.zeros(W1.shape, np.uint8)
-            cv2.drawContours(S, [max(cn, key=lambda q: cv2.boundingRect(q)[2] * cv2.boundingRect(q)[3])], -1, 1, -1)
+            cv2.drawContours(S, [max(cn, key=lambda q: rect_(q)[2] * rect_(q)[3])], -1, 1, -1)
         mode = None
         if S is not None:
             Sb = S > 0
@@ -4321,20 +5258,20 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
             G = np.isin(lg, [i for i in range(1, ng) if sg[i, 4] >= 12 and mean_(bx[lg == i]) > 0.3])
             rimw = Sb & ~(erode_(np.pad(S, 1), np.ones((7, 7), np.uint8))[1:-1, 1:-1] > 0)
             nbx = dilate_(bx.astype(np.uint8), np.ones((61, 61), np.uint8)) > 0
-            G2 = G | np.isin(lg, [i for i in range(1, ng) if 4 <= sg[i, 4] <= 2000 and nbx[lg == i].all() and not rimw[lg == i].any()])       # small characters standing beside the ones that were found
+            G2 = G | np.isin(lg, [i for i in range(1, ng) if 4 <= sg[i, 4] <= 2000 and nbx[lg == i].all() and not rimw[lg == i].any()])  # small characters standing beside the ones that were found
             touches = Sb[0].any() or Sb[-1].any() or Sb[:, 0].any() or Sb[:, -1].any()
             rim = Sb & ~(erode_(np.pad(S, 1), np.ones((3, 3), np.uint8))[1:-1, 1:-1] > 0)
             dG = cv2.distanceTransform((~G).astype(np.uint8), cv2.DIST_L2, 5) if G.any() else np.full(S.shape, 99.0)
-            near = float(mean_((dG[rim] <= 9))) if rim.any() else 1.0            # how closely the white follows the letters: a halo does all the way round, a bubble does not
+            near = float(mean_((dG[rim] <= 9))) if rim.any() else 1.0  # how closely the white follows the letters: a halo does all the way round, a bubble does not
             inb = float(mean_(Sb[bx]))
-            r90, r50 = (float(np.percentile(dG[rim], 90)), float(np.percentile(dG[rim], 50))) if rim.any() else (0.0, 0.0)      # a halo keeps the same small distance everywhere
+            r90, r50 = (float(np.percentile(dG[rim], 90)), float(np.percentile(dG[rim], 50))) if rim.any() else (0.0, 0.0)  # a halo keeps the same small distance everywhere
             if log:
                 say("LOOK", "", (x0, y0, x1 - x0, y1 - y0), "text" if istext else "sfx", "S", int(sum_(Sb)), "touch", bool(touches), "bub", bub, "near", round(near, 2), "r50", round(r50, 1), "r90", round(r90, 1), "inbox", round(inb, 2), "G", int(sum_(G)))
             if not touches and sum_(G) >= 30 and sum_(Sb) <= 60000 and inb >= 0.8 and ((bub and near <= 0.6 and r90 >= 13) or (istext and near <= 0.3 and r50 >= 12)):
                 mode, room, col = "white", erode_(np.pad(S, 1), np.ones((5, 5), np.uint8))[1:-1, 1:-1], None
                 wipe = (dilate_(G2.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & Sb
                 zone = S
-        if mode is None and istext:                               # one flat colour all round the letters (with or without a white edge of their own)?
+        if mode is None and istext:  # one flat colour all round the letters (with or without a white edge of their own)?
             mg_ = (dilate_(bx.astype(np.uint8), np.ones((21, 21), np.uint8)) > 0)
             q8 = (c[mg_] >> 3).astype(np.int32)
             ky, kn = np.unique(q8[:, 0] * 1024 + q8[:, 1] * 32 + q8[:, 2], return_counts=True)
@@ -4353,7 +5290,7 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
                 sbx[sy_.min():sy_.max() + 1, sx_.min():sx_.max() + 1] = True
             nh_, lh_, sh_, _ = components_((mn >= 190).astype(np.uint8), connectivity=8)
             bh_ = np.bincount(lh_[bx], minlength=nh_)
-            hw = morph_(np.isin(lh_, [i for i in range(1, nh_) if bh_[i] >= 0.6 * sh_[i, 4]]).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))      # letters with a white edge of their own: the edge shows how far the lettering goes, even where it touches a line of the drawing
+            hw = morph_(np.isin(lh_, [i for i in range(1, nh_) if bh_[i] >= 0.6 * sh_[i, 4]]).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))  # letters with a white edge of their own: the edge shows how far the lettering goes, even where it touches a line of the drawing
             cn_, _ = cv2.findContours(hw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
             Sh = np.zeros(bx.shape, np.uint8)
             for q_ in cn_:
@@ -4367,10 +5304,10 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
             ring = (dilate_(S, np.ones((9, 9), np.uint8)) > 0) & ~(dilate_(S, np.ones((5, 5), np.uint8)) > 0)
             fr = float(mean_(flat[ring])) if ring.any() else 0.0
             if haloed and fr >= 0.75:
-                fr = float(mean_((flat | (mx < 110))[ring]))       # (the black line it touches counts as clean ground)
+                fr = float(mean_((flat | (mx < 110))[ring]))  # (the black line it touches counts as clean ground)
             if log:
                 say("FLAT", "", (x0, y0, x1 - x0, y1 - y0), col.tolist(), "ring", round(fr, 3), "in", len(inside_), "out", len(out_), "stray", stray, "S", int(sum_(S)))
-            if col.max() < 130:                                    # a dark panel: dark_words does those
+            if col.max() < 130:  # a dark panel: dark_words does those
                 continue
             if int(sum_(S)) >= max(60, 0.25 * sum_(bx)) and fr >= 0.96 and stray <= 0.03 * sum_(bx) and col.min() < 232:
                 mode = "flat"
@@ -4398,7 +5335,7 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
                 continue
             if istext and not (x0 <= lx + lw / 2 <= x1 and y0 <= ly + lh / 2 <= y1) and any(t[0] == "sfx" and t[1] >= 0.3 and t[2] - 14 <= lx + lw / 2 <= t[2] + t[4] + 14 and t[3] - 14 <= ly + lh / 2 <= t[3] + t[5] + 14 and not _in_box(t[2:6], hits, 0.8)
                               and max(0, min(x1, t[2] + t[4]) - max(x0, t[2])) * max(0, min(y1, t[3] + t[5]) - max(y0, t[3])) < 0.3 * (x1 - x0) * (y1 - y0) for t in hits):
-                continue                                          # a sound effect that reaches in here
+                continue  # a sound effect that reaches in here
             q = (slice(max(0, ly - 6), ly + lh + 6), slice(max(0, lx - 6), lx + lw + 6))
             cm = (lab_ink[q] == i).astype(np.uint8)
             rg = (dilate_(cm, np.ones((7, 7), np.uint8)) > 0) & (dilate_(cm, np.ones((3, 3), np.uint8)) == 0) & (lab_ink[q] == 0)
@@ -4409,14 +5346,14 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
             mh = float(np.median([st_ink[i, 3] for i in big]))
             let = [i for i in let if st_ink[i, 3] <= 2.2 * mh and st_ink[i, 2] <= 2.6 * mh]
             big = [i for i in let if st_ink[i, 3] >= 0.45 * mh and st_ink[i, 4] >= 45]
-        if len(big) >= 2:                                         # the thin last strokes (an exclamation mark, a full stop) right beside the letters
+        if len(big) >= 2:  # the thin last strokes (an exclamation mark, a full stop) right beside the letters
             mdt = float(np.median([cv2.distanceTransform(np.pad((lab_ink[st_ink[j, 1]:st_ink[j, 1] + st_ink[j, 3], st_ink[j, 0]:st_ink[j, 0] + st_ink[j, 2]] == j).astype(np.uint8), 1), cv2.DIST_L2, 3).max() for j in big]))
             thk = lambda j: float(cv2.distanceTransform(np.pad((lab_ink[st_ink[j, 1]:st_ink[j, 1] + st_ink[j, 3], st_ink[j, 0]:st_ink[j, 0] + st_ink[j, 2]] == j).astype(np.uint8), 1), cv2.DIST_L2, 3).max())
             if log:
                 say("   big", mh, round(mdt, 1), [(st_ink[j][:5].tolist(), round(thk(j), 1)) for j in big])
             big = [j for j in big if thk(j) >= 0.6 * mdt]
             gap = lambda a_, b_: float(np.hypot(max(0, st_ink[a_, 0] - st_ink[b_, 0] - st_ink[b_, 2], st_ink[b_, 0] - st_ink[a_, 0] - st_ink[a_, 2]), max(0, st_ink[a_, 1] - st_ink[b_, 1] - st_ink[b_, 3], st_ink[b_, 1] - st_ink[a_, 1] - st_ink[a_, 3])))
-            if len(big) >= 4:                                     # a tuft of hatching that stands well apart from the evenly set letters
+            if len(big) >= 4:  # a tuft of hatching that stands well apart from the evenly set letters
                 big = [j for j in big if min(gap(j, k_) for k_ in big if k_ != j) <= 0.9 * mh]
             let = list(big)
             for i in ids:
@@ -4432,7 +5369,7 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
                     say("   extra?", (lx, ly, lw, lh, la), round(float(mean_((ge[q][rg] >= 190))), 2) if rg.any() else None)
                 if rg.any() and la >= max(12, 0.04 * mh * mh) and float(mean_((ge[q][rg] >= 190))) >= 0.7 and float(cv2.distanceTransform(np.pad(cm, 1), cv2.DIST_L2, 3).max()) >= 0.75 * mdt:
                     let.append(int(i))
-            for i in ids:                                         # the point under an exclamation mark
+            for i in ids:  # the point under an exclamation mark
                 lx, ly, lw, lh, la = (int(v) for v in st_ink[i][:5])
                 if int(i) not in let and int(i) not in used and 5 <= la <= 0.12 * mh * mh and max(lw, lh) <= 1.7 * min(lw, lh) and any(0 <= ly - st_ink[j, 1] - st_ink[j, 3] + 1 <= 0.4 * mh and abs(lx + lw / 2 - st_ink[j, 0] - st_ink[j, 2] / 2) <= 0.5 * mh and st_ink[j, 3] >= 1.3 * st_ink[j, 2] and j not in big for j in let):
                     let.append(int(i))
@@ -4441,7 +5378,6 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
                 say("  no English words here", len(let), [st_ink[i][:5].tolist() for i in ids if st_ink[i, 4] > 100][:14])
             left.append((int(x0), int(y0), int(x1 - x0), int(y1 - y0), "no clear English words at this place"))
             continue
-        # the English line runs on beyond this place (part of a longer sentence): half of it would be worse than none
         more = []
         for i in np.unique(lab_ink[max(0, min(st_ink[j, 1] for j in let)):max(st_ink[j, 1] + st_ink[j, 3] for j in let), max(0, min(st_ink[j, 0] for j in let) - int(1.2 * mh)):max(st_ink[j, 0] + st_ink[j, 2] for j in let) + int(1.2 * mh)]):
             if i == 0 or int(i) in let or not (0.6 * mh <= st_ink[i, 3] <= 1.5 * mh and st_ink[i, 2] <= 2.2 * mh and st_ink[i, 4] >= 0.1 * mh * mh and st_ink[i, 4] >= 0.2 * st_ink[i, 2] * st_ink[i, 3]):
@@ -4452,7 +5388,7 @@ def second_look(out: np.ndarray, C_in: np.ndarray, hits: list, alpha: np.ndarray
                 rg = (dilate_(cm, np.ones((7, 7), np.uint8)) > 0) & (dilate_(cm, np.ones((3, 3), np.uint8)) == 0) & (lab_ink[q] == 0)
                 if rg.any() and float(mean_((ge[q][rg] >= 190))) >= 0.7:
                     more.append(int(i))
-        for i in big:                                             # a letter that runs into the English bubble's own outline comes away in pieces: not whole, so not used
+        for i in big:  # a letter that runs into the English bubble's own outline comes away in pieces: not whole, so not used
             q = (slice(max(0, st_ink[i, 1] - 4), st_ink[i, 1] + st_ink[i, 3] + 4), slice(max(0, st_ink[i, 0] - 4), st_ink[i, 0] + st_ink[i, 2] + 4))
             cm = (lab_ink[q] == i).astype(np.uint8)
             rg = (dilate_(cm, np.ones((5, 5), np.uint8)) > 0) & (cm == 0)
@@ -4511,12 +5447,13 @@ def no_drawing(let: list, st_ink: np.ndarray, lab_ink: np.ndarray, gc: np.ndarra
         return let
     H, W = gc.shape
     th = {i: float(cv2.distanceTransform(np.pad((lab_ink[st_ink[i, 1]:st_ink[i, 1] + st_ink[i, 3], st_ink[i, 0]:st_ink[i, 0] + st_ink[i, 2]] == i).astype(np.uint8), 1), cv2.DIST_L2, 3).max()) for i in let if st_ink[i, 4] >= 40}
-    if len(th) >= 4:                                               # long and thin among fat letters: a stretch of an outline
+    if len(th) >= 4:  # long and thin among fat letters: a stretch of an outline
         mt = float(np.median(list(th.values())))
         if tracing():
             say('TH', "", round(mt, 1), [(st_ink[i, :5].tolist(), round(v, 1)) for i, v in th.items() if max(st_ink[i, 2], st_ink[i, 3]) >= 38][:9])
         let = [i for i in let if not (i in th and th[i] <= 0.62 * mt and max(st_ink[i, 2], st_ink[i, 3]) >= 38 and st_ink[i, 4] < 0.22 * st_ink[i, 2] * st_ink[i, 3])]
-    bad, small = set(), set()                                      # a small piece matches hatching by chance: it only counts next to a real drawing
+    said = [q for q in hits if q[0] in ("text", "sfx") and q[1] >= 0.3 and _in_box(q[2:6], hits, 0.6, 0.3)]
+    bad, small = set(), set()  # a small piece matches hatching by chance: it only counts next to a real drawing
     for i in let:
         x, y, w, h, a = (int(v) for v in st_ink[i, :5])
         if max(w, h) < 14 or a < 20:
@@ -4526,8 +5463,8 @@ def no_drawing(let: list, st_ink: np.ndarray, lab_ink: np.ndarray, gc: np.ndarra
         m = np.pad(m, p)
         y0, x0, y1, x1 = max(0, y - p - R), max(0, x - p - R), min(H, y + h + p + R), min(W, x + w + p + R)
         d = (gc[y0:y1, x0:x1] < 150).astype(np.uint8)
-        for q in hits:                                             # the old words are no drawing
-            if q[0] in ("text", "sfx") and q[1] >= 0.3 and _in_box(q[2:6], hits, 0.6, 0.3):
+        for q in said:  # the old words are no drawing
+            if True:
                 d[max(0, q[3] - 4 - y0):max(0, q[3] + q[5] + 4 - y0), max(0, q[2] - 4 - x0):max(0, q[2] + q[4] + 4 - x0)] = 0
         if sum_(d) < 0.8 * a or d.shape[0] < m.shape[0] or d.shape[1] < m.shape[1]:
             continue
@@ -4539,14 +5476,14 @@ def no_drawing(let: list, st_ink: np.ndarray, lab_ink: np.ndarray, gc: np.ndarra
             (bad if max(w, h) >= 38 else small).add(i)
     if tracing() and bad:
         say("DRAWN", "", len(bad), "of", len(let), [st_ink[i, :4].tolist() for i in list(bad)[:8]])
-    for i in list(bad):                                            # one half of "!!" that looks like a line of the drawing: its twin says that it is not
+    for i in list(bad):  # one half of "!!" that looks like a line of the drawing: its twin says that it is not
         if any(j not in bad and j != i and st_ink[j, 3] >= 14 and abs(int(st_ink[j, 1]) - int(st_ink[i, 1])) <= 4 and abs(int(st_ink[j, 3]) - int(st_ink[i, 3])) <= 0.12 * st_ink[i, 3] + 1
                and abs(int(st_ink[j, 2]) - int(st_ink[i, 2])) <= 0.2 * st_ink[i, 2] + 1 and abs(int(st_ink[j, 0]) - int(st_ink[i, 0])) <= 4 * st_ink[i, 2] + 6 for j in let):
             bad.discard(i)
     if not bad:
         return let
     good = [i for i in let if i not in bad]
-    if sum(int(st_ink[i, 4]) for i in bad) > 0.25 * sum(int(st_ink[i, 4]) for i in let):      # a real drawing: its specks and short strokes go with it
+    if sum(int(st_ink[i, 4]) for i in bad) > 0.25 * sum(int(st_ink[i, 4]) for i in let):  # a real drawing: its specks and short strokes go with it
         bx = [min(int(st_ink[i, 0]) for i in bad) - 6, min(int(st_ink[i, 1]) for i in bad) - 6, max(int(st_ink[i, 0] + st_ink[i, 2]) for i in bad) + 6, max(int(st_ink[i, 1] + st_ink[i, 3]) for i in bad) + 6]
         good = [i for i in good if not (bx[0] <= st_ink[i, 0] and bx[1] <= st_ink[i, 1] and st_ink[i, 0] + st_ink[i, 2] <= bx[2] and st_ink[i, 1] + st_ink[i, 3] <= bx[3])]
     return good
@@ -4623,13 +5560,12 @@ def cut_loose(ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndarray, C_in: np.
         mt = float(np.median([tk((lab_ink[r[1]:r[1] + r[3], r[0]:r[0] + r[2]] > 0)) for r in free]))
         mw = float(np.median([r[2] for r in free]))
         ma9 = float(np.median([r[4] for r in free]))
-        # the outline: ink of the colour page that does not lie free inside the bubble (its own lettering does)
         tz = np.zeros(gc[sl].shape, np.uint8)
         for t in hits:
             if t[0] in ("text", "sfx") and t[1] >= 0.3 and _in_box(t[2:6], [("bubble", 1.0, x0, y0, x1 - x0, y1 - y0)], 0.8):
                 tz[max(0, t[3] - y0):max(0, t[3] + t[5] - y0), max(0, t[2] - x0):max(0, t[2] + t[4] - x0)] = 1
         c9 = C_in[sl].astype(np.int16)
-        old9 = (tz > 0) & ((max3(c9) - min3(c9)) > 60)      # coloured lettering that touches the outline itself
+        old9 = (tz > 0) & ((max3(c9) - min3(c9)) > 60)  # coloured lettering that touches the outline itself
         nc, lc, sc, _ = components_(((gc[sl] < 150) & ~old9).astype(np.uint8), connectivity=8)
         inz = np.bincount(lc.ravel(), weights=tz.ravel(), minlength=nc) / np.maximum(1, sc[:, 4])
         line = np.isin(lc, [i for i in range(1, nc) if inz[i] < 0.7])
@@ -4637,10 +5573,10 @@ def cut_loose(ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndarray, C_in: np.
         for i in ids:
             r = st_ink[i]
             if r[2] <= 1.3 * mw and r[3] <= 1.3 * mh and ins(r):
-                continue                                          # stands free as it is
+                continue  # stands free as it is
             m = L_ == i
             if float(mean_(rim[m])) < 0.1 or not (m & rim).any():
-                continue                                          # not the outline
+                continue  # not the outline
             rest = m & ~rim
             n9, l9, s9, _ = components_(rest.astype(np.uint8), connectivity=8)
             for j in range(1, n9):
@@ -4648,11 +5584,11 @@ def cut_loose(ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndarray, C_in: np.
                 if ar < 20 or h < 0.45 * mh or h < 0.7 * mh and ar < 0.5 * ma9 or h > 1.4 * mh or w > 2.2 * max(mw, 0.7 * mh) or tk(l9[b:b + h, a:a + w] == j) < 0.6 * mt or a <= 2 or b <= 2 or a + w >= m.shape[1] - 2 or b + h >= m.shape[0] - 2:
                     continue
                 if any(t[0] == "sfx" and t[1] >= 0.3 and t[2] - 14 <= x0 + a + w / 2 <= t[2] + t[4] + 14 and t[3] - 14 <= y0 + b + h / 2 <= t[3] + t[5] + 14 and not _in_box(t[2:6], hits, 0.8) for t in hits):
-                    continue                                      # cut from a sound effect that lies over the outline
+                    continue  # cut from a sound effect that lies over the outline
                 p = l9 == j
                 near = any((min(b + y0 + h, f[1] + f[3]) - max(b + y0, f[1]) >= 0.45 * min(h, f[3]) and max(a + x0 - f[0] - f[2], f[0] - a - x0 - w) <= 0.9 * mh)
                            or (min(a + x0 + w, f[0] + f[2]) - max(a + x0, f[0]) >= 0.45 * min(w, f[2]) and max(b + y0 - f[1] - f[3], f[1] - b - y0 - h) <= 0.9 * mh) for f in free)
-                g = p                                             # the strip taken off with the outline belongs to the letter again, but not the outline itself
+                g = p  # the strip taken off with the outline belongs to the letter again, but not the outline itself
                 for _ in range(3):
                     g = (dilate_(g.astype(np.uint8), k9(3)) > 0) & m & ~line
                 rg = (dilate_(g.astype(np.uint8), k9(9)) > 0) & ~(dilate_(g.astype(np.uint8), k9(5)) > 0) & ~rim
@@ -4660,7 +5596,7 @@ def cut_loose(ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndarray, C_in: np.
                 yy, xx = nonzero_(g)
                 if log:
                     say("LOOSE?", "", (a + x0, b + y0, w, h, ar), "near", near, "white", round(wh, 2), "mh", mh)
-                if not near or wh < 0.5 or float(mean_(((min3(c9) >= 225) | (tz > 0))[p])) < 0.85:      # (the bubble's white is there on this page, or its lettering)
+                if not near or wh < 0.5 or float(mean_(((min3(c9) >= 225) | (tz > 0))[p])) < 0.85:  # (the bubble's white is there on this page, or its lettering)
                     continue
                 if lab is None:
                     lab = lab_ink.copy()
@@ -4686,15 +5622,15 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
     cands = _bubble_candidates(C_det, white_thr, packed=True)._it + (_bubble_candidates(C_in, white_thr, packed=True)._it if C_det is not C_in else [])
     boxes = []
     for q in cands:
-        x, y, w, h = cv2.boundingRect(q[2])
+        x, y, w, h = rect_(q[2])
         boxes.append((x + q[0], y + q[1], w, h, q[3] / max(1, q[4]), q[2][y:y + h, x:x + w] > 0))
     del cands
     nc9_ = len(boxes)
-    for q in hits or []:                                           # bubbles the finder sees whose white is cut to pieces by their own lettering: the shape of the English page's bubble is taken
+    for q in hits or []:  # bubbles the finder sees whose white is cut to pieces by their own lettering: the shape of the English page's bubble is taken
         if q[0] != "bubble" or q[1] < 0.4 or q[4] < 24 or q[5] < 24:
             continue
         cu_ = max([(lambda i_: i_ / max(1.0, float(b[2]) * b[3] + q[4] * q[5] - i_))(max(0, min(b[0] + b[2], q[2] + q[4]) - max(b[0], q[2])) * max(0, min(b[1] + b[3], q[3] + q[5]) - max(b[1], q[3]))) for b in boxes[:nc9_] if b[4] >= 0.75], default=0.0)
-        best = (max(0.55, cu_ - 0.05) if cu_ >= 0.8 else 0.55, 0)      # (this page has the bubble whole itself: its own shape counts)
+        best = (max(0.55, cu_ - 0.05) if cu_ >= 0.8 else 0.55, 0)  # (this page has the bubble whole itself: its own shape counts)
         for i in np.unique(lab_e[max(0, q[3]):q[3] + q[5], max(0, q[2]):q[2] + q[4]]):
             if i == 0:
                 continue
@@ -4708,7 +5644,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             ef = cv2.drawContours(np.zeros_like(em), cn, -1, 1, -1)
             ef = morph_(ef, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))[12:-12, 12:-12]
             boxes.append((ex, ey, ew_, eh, 1.5, ef > 0))
-    boxes.sort(key=lambda b: b[2] * b[3])                          # inner frame before the outer one
+    boxes.sort(key=lambda b: b[2] * b[3])  # inner frame before the outer one
     for x, y, w, h, fillr, m0 in list(boxes):
         area = int(sum_(m0))
         if area < 1200 or area > 0.12 * H * W or w < 28 or h < 28 or fillr < 0.45:
@@ -4733,22 +5669,21 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
         if log:
             say("CAND", (x, y, w, h), area, round(dark, 2), int(sum_(had)))
         if int(sum_(had)) < 60 or dark < 0.4:
-            continue                                               # nothing was written in it, or it is not a bubble
+            continue  # nothing was written in it, or it is not a bubble
         if float(mean_(((max3(c) - min3(c)) > 60)[inner])) > 0.35:
-            continue                                               # filled with a colour: an eye, a sign - lettering in a bubble never covers that much
+            continue  # filled with a colour: an eye, a sign - lettering in a bubble never covers that much
         same = max3(np.abs(c - o)) <= 30
-        still = float(mean_(same[had]))                            # how much of the Japanese is still there
+        still = float(mean_(same[had]))  # how much of the Japanese is still there
         now = int(sum_((inner & ~ow)))
         wiped = still < 0.2 and now < max(25, 0.3 * int(sum_(had)))
         words = int(sum_((text_layer[sl][inner] > 0.3)))
         lettered = words > 40
         if not (lettered or wiped or still > 0.85):
             continue
-        # the bubble of the English page at this place
         ov = np.bincount(lab_e[sl][full], minlength=len(st_e)); ov[0] = 0
         j = int(ov.argmax())
         best = 0.0
-        for i in np.argsort(-ov)[:6]:                              # the one shaped most like it (not the white sky behind)
+        for i in np.argsort(-ov)[:6]:  # the one shaped most like it (not the white sky behind)
             if ov[i] < 0.12 * area:
                 break
             if st_e[i, 4] > 6 * area:
@@ -4778,27 +5713,27 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                     continue
                 if float(mean_((ef[ly - ey:ly - ey + lh, lx - ex:lx - ex + lw] > 0)[lab_ink[ly:ly + lh, lx:lx + lw] == i])) >= 0.97:
                     let.append(int(i))
-            if iou >= 0.6 and 1 <= len(let) <= 12:                 # a letter squeezed in close to the outline: the white of the English bubble does not run round it, but it lies inside this page's bubble
+            if iou >= 0.6 and 1 <= len(let) <= 12:  # a letter squeezed in close to the outline: the white of the English bubble does not run round it, but it lies inside this page's bubble
                 hl_ = [int(st_ink[i, 3]) for i in let if st_ink[i, 3] >= 9 and st_ink[i, 4] >= 25]
                 if hl_:
                     ml_ = float(np.median(hl_))
-                    fs_ = dilate_(morph_(f, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))), np.ones((3, 3), np.uint8)) > 0      # (old lettering that touches the outline bites a piece out of the shape)
-                    for i in np.tile(np.unique(lab_ink[max(y, 0):y + h, max(x, 0):x + w][m0]), 4):      # (several rounds: a letter can be next to one that was only just taken in)
+                    fs_ = dilate_(morph_(f, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))), np.ones((3, 3), np.uint8)) > 0  # (old lettering that touches the outline bites a piece out of the shape)
+                    for i in np.tile(np.unique(lab_ink[max(y, 0):y + h, max(x, 0):x + w][m0]), 4):  # (several rounds: a letter can be next to one that was only just taken in)
                         lx, ly, lw, lh, la = (int(v) for v in st_ink[i, :5])
                         if i and any(t[0] == "sfx" and t[1] >= 0.3 and t[2] <= lx + lw / 2 <= t[2] + t[4] and t[3] <= ly + lh / 2 <= t[3] + t[5] and not _in_box(t[2:6], hits, 0.8) for t in hits or []):
-                            continue                              # a sound effect that reaches into the bubble
+                            continue  # a sound effect that reaches into the bubble
                         if i == 0 or int(i) in let or lw < 0.15 * lh or not (0.6 * ml_ <= lh <= 1.6 * ml_) or lw > 2.2 * ml_ or lx < x0 or ly < y0 or lx + lw > x1 or ly + lh > y1 or la < 25:
                             continue
                         q_ = lab_ink[ly:ly + lh, lx:lx + lw] == i
                         own_ = dilate_(((gc[sl] < 140) & ~inner).astype(np.uint8), np.ones((7, 7), np.uint8))[ly - y0:ly - y0 + lh, lx - x0:lx - x0 + lw] > 0
                         if not any(min(ly + lh, st_ink[j, 1] + st_ink[j, 3]) - max(ly, st_ink[j, 1]) >= 0.45 * lh and max(lx - st_ink[j, 0] - st_ink[j, 2], st_ink[j, 0] - lx - lw) <= 0.9 * ml_
                                    or min(lx + lw, st_ink[j, 0] + st_ink[j, 2]) - max(lx, st_ink[j, 0]) >= 0.45 * min(lw, st_ink[j, 2]) and max(ly - st_ink[j, 1] - st_ink[j, 3], st_ink[j, 1] - ly - lh) <= 0.9 * ml_ for j in let if st_ink[j, 3] >= 0.6 * ml_):
-                            continue                              # not next to a letter of the word
-                        if la < 0.6 * float(np.median([st_ink[j, 4] for j in let if st_ink[j, 3] >= 9 and st_ink[j, 4] >= 25])) and float(mean_(own_[q_])) > 0.6:           # a bit of the outline: this page has it at the same place
+                            continue  # not next to a letter of the word
+                        if la < 0.6 * float(np.median([st_ink[j, 4] for j in let if st_ink[j, 3] >= 9 and st_ink[j, 4] >= 25])) and float(mean_(own_[q_])) > 0.6:  # a bit of the outline: this page has it at the same place
                             continue
                         if float(mean_(fs_[ly - y0:ly - y0 + lh, lx - x0:lx - x0 + lw][q_])) >= 0.97 and float(mean_(((min3(c) >= 225) | (max3(c) - min3(c) > 60) | had)[ly - y0:ly - y0 + lh, lx - x0:lx - x0 + lw][q_])) >= 0.7:
                             let.append(int(i))
-            if iou < 0.4 and len(let) > 40:                        # the English white runs on into other places: only what stands at this bubble
+            if iou < 0.4 and len(let) > 40:  # the English white runs on into other places: only what stands at this bubble
                 fn9_ = dilate_(f, np.ones((13, 13), np.uint8)) > 0
                 def nb9_(i):
                     a_, b_ = int(st_ink[i, 0] + st_ink[i, 2] // 2) - x0, int(st_ink[i, 1] + st_ink[i, 3] // 2) - y0
@@ -4806,10 +5741,10 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                 let = [i for i in let if nb9_(i)]
             let = no_drawing(let, st_ink, lab_ink, gc, hits)
             tall_ = [i for i in let if st_ink[i, 3] >= 9 and st_ink[i, 4] >= 25]
-            if len(tall_) >= 4:                                    # whole words: a letter close beside one of these, on white, belongs to the word even where the bubble's shape was cut short
+            if len(tall_) >= 4:  # whole words: a letter close beside one of these, on white, belongs to the word even where the bubble's shape was cut short
                 mh_ = float(np.median([st_ink[i, 3] for i in tall_]))
                 have_ = set(let)
-                col_ = [st_ink[i] for i in tall_ if st_ink[i, 4] >= 0.25 * np.median([st_ink[j, 4] for j in tall_])]      # one letter under the other: the word runs on downwards (or upwards)
+                col_ = [st_ink[i] for i in tall_ if st_ink[i, 4] >= 0.25 * np.median([st_ink[j, 4] for j in tall_])]  # one letter under the other: the word runs on downwards (or upwards)
                 down_ = len(col_) >= 4 and sum(1 for a_ in col_ for b_ in col_ if a_[1] < b_[1] and min(a_[1] + a_[3], b_[1] + b_[3]) - b_[1] > 0.5 * mh_) == 0
                 mw_ = float(np.median([q_[2] for q_ in col_])) if col_ else 0.0
                 ar_ = (slice(max(0, ey - (int(2 * mh_) if down_ else 0)), ey + eh + (int(2 * mh_) if down_ else 0)), slice(max(0, ex - int(3 * mh_)), ex + ew_ + int(3 * mh_)))
@@ -4832,19 +5767,18 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                             let.append(i); tall_.append(i); cd_.remove(i); add_ = True
         bub = any(q[0] == "bubble" and q[1] >= 0.3 and max(0, min(x + w, q[2] + q[4]) - max(x, q[2])) * max(0, min(y + h, q[3] + q[5]) - max(y, q[3])) >= 0.6 * max(w * h, q[4] * q[5]) for q in hits or [])
         big = [i for i in let if st_ink[i, 3] >= 9 and st_ink[i, 4] >= 25]
-        if len(big) >= 4:                                          # flecks of the drawing beside the words are not part of them
+        if len(big) >= 4:  # flecks of the drawing beside the words are not part of them
             mh_ = float(np.median([st_ink[i, 3] for i in big]))
             bg_ = [st_ink[i] for i in big if st_ink[i, 3] >= 0.55 * mh_]
             nr_ = lambda q: any(max(q[0] - b[0] - b[2], b[0] - q[0] - q[2]) <= 1.1 * mh_ and max(q[1] - b[1] - b[3], b[1] - q[1] - q[3]) <= 1.6 * mh_ for b in bg_)
-            for _ in range(4):                                     # "--" or "...": a mark next to a mark that belongs to the words belongs to them too
+            for _ in range(4):  # "--" or "...": a mark next to a mark that belongs to the words belongs to them too
                 nw_ = [st_ink[i] for i in let if st_ink[i, 3] < 0.55 * mh_ and st_ink[i, 4] >= 12 and not any(st_ink[i] is b or (st_ink[i] == b).all() for b in bg_) and nr_(st_ink[i])]
                 if not nw_:
                     break
                 bg_ += nw_
             dt_ = [i for i in let if 5 <= st_ink[i, 2] <= 0.5 * mh_ and 5 <= st_ink[i, 3] <= 0.5 * mh_ and max(st_ink[i, 2], st_ink[i, 3]) <= 1.6 * min(st_ink[i, 2], st_ink[i, 3])]
-            dots_ = {i for i in dt_ if sum(1 for j in dt_ if abs(st_ink[j, 1] - st_ink[i, 1]) <= 3 and abs(st_ink[j, 2] - st_ink[i, 2]) <= 3 and abs(st_ink[j, 0] - st_ink[i, 0]) <= 1.6 * mh_) >= 3}      # "..." on a line of its own, well above the words
+            dots_ = {i for i in dt_ if sum(1 for j in dt_ if abs(st_ink[j, 1] - st_ink[i, 1]) <= 3 and abs(st_ink[j, 2] - st_ink[i, 2]) <= 3 and abs(st_ink[j, 0] - st_ink[i, 0]) <= 1.6 * mh_) >= 3}  # "..." on a line of its own, well above the words
             let = [i for i in let if st_ink[i, 3] >= 0.55 * mh_ or i in dots_ or nr_(st_ink[i])]
-            # words that stand well apart from the others and outside this bubble (an aside, the next bubble's words) are not its text
             gm_ = np.zeros((int(max(st_ink[i, 1] + st_ink[i, 3] for i in let)) - ey + 1, int(max(st_ink[i, 0] + st_ink[i, 2] for i in let)) - ex + 1), np.uint8)
             for i in let:
                 gm_[st_ink[i, 1] - ey:st_ink[i, 1] - ey + st_ink[i, 3], st_ink[i, 0] - ex:st_ink[i, 0] - ex + st_ink[i, 2]] = 1
@@ -4860,7 +5794,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                     let = [i for i in let if sh_[of_[i]] > 0.2]
             big = [i for i in let if st_ink[i, 3] >= 9 and st_ink[i, 4] >= 25]
         mixed = False
-        if lettered and bub:                       # pieces of the old lettering that are still standing beside the new words
+        if lettered and bub:  # pieces of the old lettering that are still standing beside the new words
             tl_ = text_layer[sl] > 0.004
             no_, lo_, so_, _ = components_((full & (min3(o) < 225)).astype(np.uint8), connectivity=8)
             eink = dilate_((ge[sl] < 170).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
@@ -4869,7 +5803,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             for i in range(1, no_):
                 q = lo_ == i
                 if so_[i, 4] >= 60 and float(mean_(rim_[q])) < 0.3 and 0.05 < float(mean_(tl_[q])) < 0.9 and float(mean_(same[q])) > 0.9 and float(mean_(eink[q])) < 0.8:
-                    mixed = True                                   # words and old lettering run into each other: set anew
+                    mixed = True  # words and old lettering run into each other: set anew
                 if so_[i, 4] >= 5 and float(mean_(rim_[q])) < 0.2 and float(mean_(tl_[q])) < 0.25 and float(mean_(same[q])) > 0.6 and float(mean_(eink[q])) < 0.85 \
                         and any(t[0] == "bubble" and t[1] >= 0.3 and t[2] - 6 <= x0 + so_[i, 0] + so_[i, 2] / 2 <= t[2] + t[4] + 6 and t[3] - 6 <= y0 + so_[i, 1] + so_[i, 3] / 2 <= t[3] + t[5] + 6 for t in hits):
                     z_ |= q
@@ -4878,15 +5812,14 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             if z_.any():
                 z_ = (dilate_(z_.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & full & (text_layer[sl] <= 0.004)
                 out[sl][z_] = np.median(C_in[sl][inner & cw], axis=0).astype(np.uint8) if (inner & cw).any() else 255
-        # the English page may draw the same bubble wider or in another shape: it is still this one when no other bubble of the colour page fits it better
         mine = False
         if bub and let and it >= 0.2 * area:
             bi = lambda a_: (lambda i_: i_ / max(1, a_[2] * a_[3] + ew_ * eh - i_))(max(0, min(a_[0] + a_[2], ex + ew_) - max(a_[0], ex)) * max(0, min(a_[1] + a_[3], ey + eh) - max(a_[1], ey)))
             me = bi((x, y, w, h))
             mine = me >= 0.12 and all(bi(q[2:6]) <= me * 1.25 for q in hits if q[0] == "bubble" and q[1] >= 0.4
-                                     and max(0, min(x + w, q[2] + q[4]) - max(x, q[2])) * max(0, min(y + h, q[3] + q[5]) - max(y, q[3])) < 0.8 * q[4] * q[5])       # (a box cut off by the edge of the finder's view is this same bubble)
+                                     and max(0, min(x + w, q[2] + q[4]) - max(x, q[2])) * max(0, min(y + h, q[3] + q[5]) - max(y, q[3])) < 0.8 * q[4] * q[5])  # (a box cut off by the edge of the finder's view is this same bubble)
         open9_ = False
-        if bub and not mine and len(big) >= 4 and iou < 0.4 and it >= 0.9 * area:      # the English bubble is open to the margin (the scan ends there), but every word of it lies in this bubble and in no other
+        if bub and not mine and len(big) >= 4 and iou < 0.4 and it >= 0.9 * area:  # the English bubble is open to the margin (the scan ends there), but every word of it lies in this bubble and in no other
             fd_ = dilate_(f, np.ones((9, 9), np.uint8)) > 0
             def own_(i):
                 a_, b_ = int(st_ink[i, 0]) - x0, int(st_ink[i, 1]) - y0
@@ -4898,26 +5831,25 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
         if log:
             say("SHAPE", "", (x, y, w, h), "lettered" if lettered else "wiped" if wiped else "still", "fill", round(fillr, 2), "bub", bub, "iou", round(iou, 2), "share", round(it / max(1, area), 2), "mine", mine, "letters", len(let))
         if lettered:
-            # is every letter of the English bubble there, once? If not, the whole text is laid down again in one piece
             if not ((iou >= 0.8 and area <= 0.02 * H * W and not hits) or (bub and iou >= 0.3) or mine) or not big:
                 continue
             ck = ((gc[sl] < 140) & full).astype(np.uint8)
             ckd = dilate_(ck, np.ones((5, 5), np.uint8)) > 0
             _, ckl = labels_(ck, connectivity=8)
             keep_ = []
-            tz_ = np.zeros(full.shape, bool)                       # where the old words stand: a dot of theirs under an English dot makes neither of them drawing
+            tz_ = np.zeros(full.shape, bool)  # where the old words stand: a dot of theirs under an English dot makes neither of them drawing
             for q_ in hits or []:
                 if q_[0] in ("text", "sfx") and q_[1] >= 0.3:
                     tz_[max(0, q_[3] - 6 - y0):max(0, q_[3] + q_[5] + 6 - y0), max(0, q_[2] - 6 - x0):max(0, q_[2] + q_[4] + 6 - x0)] = True
-            for i in let:                                          # sweat, motion lines ... that both pages have are drawing, not letters
+            for i in let:  # sweat, motion lines ... that both pages have are drawing, not letters
                 lx, ly, lw, lh = (int(v) for v in st_ink[i, :4])
                 q = np.zeros(full.shape, np.uint8)
                 yy, xx = nonzero_(lab_ink[ly:ly + lh, lx:lx + lw] == i)
                 yy, xx = yy + ly - y0, xx + lx - x0
                 k_ = (yy >= 0) & (yy < q.shape[0]) & (xx >= 0) & (xx < q.shape[1])
                 yy, xx = yy[k_], xx[k_]
-                inword_ = lh >= 9 and any(j != i and 0.6 * lh <= st_ink[j, 3] <= 1.7 * lh and min(ly + lh, st_ink[j, 1] + st_ink[j, 3]) - max(ly, st_ink[j, 1]) >= 0.7 * lh and max(lx - st_ink[j, 0] - st_ink[j, 2], st_ink[j, 0] - lx - lw) <= 0.35 * lh for j in let)      # it stands in a word
-                inword_ = inword_ or lh >= 9 and any(j != i and abs(st_ink[j, 1] - ly) <= 4 and abs(st_ink[j, 3] - lh) <= 0.12 * lh + 1 and abs(st_ink[j, 2] - lw) <= 0.2 * lw + 1 and abs(st_ink[j, 0] - lx) <= 4 * lw + 6 for j in let)      # "!!": two of a kind
+                inword_ = lh >= 9 and any(j != i and 0.6 * lh <= st_ink[j, 3] <= 1.7 * lh and min(ly + lh, st_ink[j, 1] + st_ink[j, 3]) - max(ly, st_ink[j, 1]) >= 0.7 * lh and max(lx - st_ink[j, 0] - st_ink[j, 2], st_ink[j, 0] - lx - lw) <= 0.35 * lh for j in let)  # it stands in a word
+                inword_ = inword_ or lh >= 9 and any(j != i and abs(st_ink[j, 1] - ly) <= 4 and abs(st_ink[j, 3] - lh) <= 0.12 * lh + 1 and abs(st_ink[j, 2] - lw) <= 0.2 * lw + 1 and abs(st_ink[j, 0] - lx) <= 4 * lw + 6 for j in let)  # "!!": two of a kind
                 if len(yy) and not inword_ and float(mean_(ckd[yy, xx])) > 0.9 and float(mean_(tz_[yy, xx])) < 0.6:
                     q[yy, xx] = 1
                     ids_ = np.unique(ckl[max(0, yy.min() - 2):yy.max() + 3, max(0, xx.min() - 2):xx.max() + 3])
@@ -4930,7 +5862,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             if not big:
                 continue
             lt = text_layer[sl] * full
-            lw9_ = (slice(max(0, y0 - 60), min(H, y1 + 60)), slice(max(0, x0 - 60), min(W, x1 + 60)))      # letters that stick out of a shape that was cut short are there all the same
+            lw9_ = (slice(max(0, y0 - 60), min(H, y1 + 60)), slice(max(0, x0 - 60), min(W, x1 + 60)))  # letters that stick out of a shape that was cut short are there all the same
             _, lx_ = labels_((text_layer[lw9_] > 0.004).astype(np.uint8), connectivity=8)
             fx_ = np.zeros(lx_.shape, bool)
             fx_[y0 - lw9_[0].start:y0 - lw9_[0].start + full.shape[0], x0 - lw9_[1].start:x0 - lw9_[1].start + full.shape[1]] = full
@@ -4943,13 +5875,13 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             _, qa = _words_box(let, alpha, ge, st_ink, lab_ink)
             n_exp, ink_exp = labels_((qa > 0.35).astype(np.uint8), connectivity=8)[0] - 1, float(sum_(qa))
             less = n_got < n_exp and ink_got < 0.996 * ink_exp
-            if less:                                               # (a letter a little apart from the ones that touch the shape)
+            if less:  # (a letter a little apart from the ones that touch the shape)
                 _, lx_ = labels_(dilate_((text_layer[lw9_] > 0.004).astype(np.uint8), np.ones((25, 25), np.uint8)))
                 ix_ = np.unique(lx_[fx_ & (text_layer[lw9_] > 0.004)])
                 l2_ = text_layer[lw9_] * np.isin(lx_, ix_[ix_ > 0])
                 if labels_((l2_ > 0.35).astype(np.uint8), connectivity=8)[0] - 1 == n_exp and 0.97 * ink_exp <= float(sum_(l2_)) <= 1.05 * ink_exp:
                     lt_, n_got, ink_got, less = l2_, n_exp, float(sum_(l2_)), False
-            if not less and ink_got < 0.97 * ink_exp:              # smaller lettering, or a letter gone? Compare with the English words at the size they were laid down
+            if not less and ink_got < 0.97 * ink_exp:  # smaller lettering, or a letter gone? Compare with the English words at the size they were laid down
                 best = (-1.0, 1.0, 0.0)
                 lp = np.pad(lt_, 6).astype(np.float32)
                 ll_ = float(sum_((lp * lp)))
@@ -4957,11 +5889,11 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                     a_ = qa.astype(np.float32) if sc_ == 1.0 else cv2.resize(qa, None, fx=sc_, fy=sc_, interpolation=cv2.INTER_AREA).astype(np.float32)
                     if a_.shape[0] <= lp.shape[0] and a_.shape[1] <= lp.shape[1]:
                         aa_, mx_ = max(1e-3, float(sum_((a_ * a_)))), float(cv2.matchTemplate(lp, a_, cv2.TM_CCORR).max())
-                        best = max(best, (mx_ / max(1e-3, (aa_ * ll_) ** 0.5), sc_, mx_ / aa_))        # the size at which the two are most alike
-                less = best[2] < 0.97 and ink_got < 0.97 * best[1] ** 2 * ink_exp or best[2] < 0.91 or best[1] <= 0.75 and iou >= 0.75       # (much smaller than it need be in a bubble of the same shape)
+                        best = max(best, (mx_ / max(1e-3, (aa_ * ll_) ** 0.5), sc_, mx_ / aa_))  # the size at which the two are most alike
+                less = best[2] < 0.97 and ink_got < 0.97 * best[1] ** 2 * ink_exp or best[2] < 0.91 or best[1] <= 0.75 and iou >= 0.75  # (much smaller than it need be in a bubble of the same shape)
                 if log:
                     say("SIZE", "", (x, y, w, h), [round(v_, 3) for v_ in best], less)
-            if not less and n_exp >= 4 and iou >= 0.6:             # a mark that is not there (an apostrophe, a dot): the words laid over the placed ones where they fit best
+            if not less and n_exp >= 4 and iou >= 0.6:  # a mark that is not there (an apostrophe, a dot): the words laid over the placed ones where they fit best
                 lp_ = np.pad(lt_, 6).astype(np.float32)
                 if qa.shape[0] <= lp_.shape[0] and qa.shape[1] <= lp_.shape[1]:
                     mt_ = cv2.matchTemplate(lp_, qa.astype(np.float32), cv2.TM_CCORR)
@@ -4970,19 +5902,19 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                         w9_ = dilate_(lp_[pt_[1]:pt_[1] + qa.shape[0], pt_[0]:pt_[0] + qa.shape[1]], np.ones((3, 3), np.uint8))
                         nm_, lm_, sm_, _ = components_((qa > 0.35).astype(np.uint8), connectivity=8)
                         less = any(sm_[k_, 4] >= 8 and float(mean_((w9_[lm_ == k_] < 0.15))) > 0.6 for k_ in range(1, nm_))
-            vis = lt > 0.6                                         # do the words really show on the page?
+            vis = lt > 0.6  # do the words really show on the page?
             if mixed or (vis.any() and float(mean_((min3(o) < 150)[vis])) < 0.85):
                 less = True
             more_ = n_got > n_exp + 3 and ink_got > 1.12 * ink_exp and iou >= 0.7
-            more_ = more_ or n_got > n_exp and iou >= 0.85 and n_exp >= 4 and 1.03 * ink_exp < ink_got < 1.6 * ink_exp       # a mark of something else among the words
-            if more_ and not less:                                 # letters that were cut loose from the outline may lack a piece: what stands there already is the better word
+            more_ = more_ or n_got > n_exp and iou >= 0.85 and n_exp >= 4 and 1.03 * ink_exp < ink_got < 1.6 * ink_exp  # a mark of something else among the words
+            if more_ and not less:  # letters that were cut loose from the outline may lack a piece: what stands there already is the better word
                 for i in big:
                     a_, b_, w_, h_ = (int(v) for v in st_ink[i, :4])
                     z_ = lab_ink[max(0, b_ - 1):b_ + h_ + 1, max(0, a_ - 1):a_ + w_ + 1]
                     t_ = dilate_((z_ == i).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
                     if (t_ & (z_ > 0) & (z_ != i)).any():
                         more_ = False
-            if more_ and not less and n_got > n_exp:               # what is there and was not found on the English page: letters of the same size? Then it is the count that is wrong, not the bubble
+            if more_ and not less and n_got > n_exp:  # what is there and was not found on the English page: letters of the same size? Then it is the count that is wrong, not the bubble
                 hx_ = [int(st_ink[i, 3]) for i in big]
                 nx_, _, sx_, _ = components_((lt_ > 0.35).astype(np.uint8), connectivity=8)
                 if hx_ and ink_got - ink_exp > 0.6 * float(np.median([st_ink[i, 4] for i in big])) and sum(max(1, round(sx_[k_, 3] / float(np.median(hx_)))) for k_ in range(1, nx_) if 0.6 * np.median(hx_) <= sx_[k_, 3] <= 3.2 * np.median(hx_) and sx_[k_, 2] <= 2 * np.median(hx_) and sx_[k_, 4] >= 0.5 * np.median([st_ink[i, 4] for i in big]) and sx_[k_, 2] >= 0.3 * np.median(hx_)) > sum(1 for v_ in hx_ if 0.6 * np.median(hx_) <= v_ <= 1.6 * np.median(hx_)):
@@ -4991,21 +5923,21 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                 say('LET', [st_ink[i, :4].tolist() for i in let])
                 say("LESS", less, more_, mixed, n_got, n_exp, ink_got, ink_exp)
                 say("WHOLE?", "", (x, y, w, h), "iou", round(iou, 2), "bub", bub, "letters", n_got, "of", n_exp, "ink", round(ink_got / max(1.0, ink_exp), 3))
-            if iou < 0.6 and (n_got > n_exp and ink_got > 1.05 * ink_exp or iou < 0.4 and n_got >= n_exp and ink_got > 0.93 * ink_exp):      # more words stand there already than were found on the English page: those stay
+            if iou < 0.6 and (n_got > n_exp and ink_got > 1.05 * ink_exp or iou < 0.4 and n_got >= n_exp and ink_got > 0.93 * ink_exp):  # more words stand there already than were found on the English page: those stay
                 less = more_ = False
             if not (less or more_):
-                made.append((x, y, w, h))                          # checked: every letter is there
+                made.append((x, y, w, h))  # checked: every letter is there
                 seen[sl][full] = True
                 continue
-        sure = bub or wiped if hits else (wiped or (len(big) >= 3 and iou >= 0.75 and dark >= 0.5))       # white with a drawing in it is not a text box
+        sure = bub or wiped if hits else (wiped or (len(big) >= 3 and iou >= 0.75 and dark >= 0.5))  # white with a drawing in it is not a text box
         okb = lettered or sure and len(big) >= 1 and (iou >= 0.6 or (iou >= 0.4 and (bub or wiped)) or (wiped and iou >= 0.15) or mine)
         if log:
             say("RESCUE?", "", (x, y, w, h), "wiped" if wiped else "still", "dark", round(dark, 2), "iou", round(iou, 2), "bub", bub, "letters", len(let), len(big))
-        if lettered and it > 0 and iou >= 0.4:                     # letters joined to the outline or to each other: those found are not the words, and what stands there stays
+        if lettered and it > 0 and iou >= 0.4:  # letters joined to the outline or to each other: those found are not the words, and what stands there stays
             in_ = (erode_(np.pad(ef, 1), np.ones((9, 9), np.uint8))[1:-1, 1:-1] > 0) & (ge[ey:ey + eh, ex:ex + ew_] < 110)
             if in_.any() and float(mean_(np.isin(lab_ink[ey:ey + eh, ex:ex + ew_][in_], let))) < 0.5:
                 continue
-        if okb and not lettered:                                   # coloured old lettering that runs out over the bubble's outline into the drawing cannot be taken off cleanly
+        if okb and not lettered:  # coloured old lettering that runs out over the bubble's outline into the drawing cannot be taken off cleanly
             sc_ = (max3(c) - min3(c)) > 70
             if int(sum_((sc_ & inner))) > 400:
                 mc_ = np.median(c[sc_ & inner], axis=0)
@@ -5017,7 +5949,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                 _, l9_ = labels_(nc_, connectivity=8)
                 i9_ = np.unique(l9_[f9_ & (nc_ > 0)])
                 on_ = np.isin(l9_, i9_[i9_ > 0])
-                t9_ = np.zeros(nc_.shape, bool)                    # (only where the finder sees the words: drawing in the same colour does not count)
+                t9_ = np.zeros(nc_.shape, bool)  # (only where the finder sees the words: drawing in the same colour does not count)
                 for q in hits or []:
                     if q[0] in ("text", "sfx") and q[1] >= 0.4 and _in_box(q[2:6], [("bubble", 1.0, x - 30, y - 10, w + 60, h + 20)], 0.9):
                         t9_[max(0, q[3] - w9_[0].start):max(0, q[3] + q[5] - w9_[0].start), max(0, q[2] - w9_[1].start):max(0, q[2] + q[4] - w9_[1].start)] = True
@@ -5026,9 +5958,9 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                     if log:
                         say("RUNOUT", "", (x, y, w, h), int(sum_((on_ & ~f9_))), int(sum_(on_)))
                     okb = False
-        if okb and not lettered and sum(int(st_ink[i, 4]) for i in let) < 0.1 * int(sum_((had & (gc[sl] < 170)))) and int(sum_(had)) > 1500:      # a few thin lines in the place of big lettering: those are no words
+        if okb and not lettered and sum(int(st_ink[i, 4]) for i in let) < 0.1 * int(sum_((had & (gc[sl] < 170)))) and int(sum_(had)) > 1500:  # a few thin lines in the place of big lettering: those are no words
             okb = False
-        if okb and not lettered and it > 0:                         # do the letters found make up the lettering of the English bubble? (hollow letters joined to the outline do not come out whole)
+        if okb and not lettered and it > 0:  # do the letters found make up the lettering of the English bubble? (hollow letters joined to the outline do not come out whole)
             in_ = (erode_(np.pad(ef, 1), np.ones((9, 9), np.uint8))[1:-1, 1:-1] > 0) & (ge[ey:ey + eh, ex:ex + ew_] < 110)
             if open9_:
                 fi_ = np.zeros(in_.shape, bool)
@@ -5042,7 +5974,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             if cv_ < 0.6:
                 okb = False
             bl_ = [st_ink[i] for i in big]
-            if okb and 2 <= len(bl_) <= 9:                         # a short word with one letter that is joined to the outline, or cut off by the edge of the page: better the old word than one with a letter missing
+            if okb and 2 <= len(bl_) <= 9:  # a short word with one letter that is joined to the outline, or cut off by the edge of the page: better the old word than one with a letter missing
                 mh_, ma_ = float(np.median([q[3] for q in bl_])), float(np.median([q[4] for q in bl_]))
                 tk_ = lambda m_: float(cv2.distanceTransform(np.pad(m_.astype(np.uint8), 1), cv2.DIST_L2, 3).max())
                 mt_ = float(np.median([tk_(lab_ink[q[1]:q[1] + q[3], q[0]:q[0] + q[2]] == i) for i, q in zip(big, bl_)]))
@@ -5069,7 +6001,6 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             lx1, ly1 = max(st_ink[i, 0] + st_ink[i, 2] for i in let), max(st_ink[i, 1] + st_ink[i, 3] for i in let)
             es, al = _words_box(let, alpha, ge, st_ink, lab_ink)
             lm = np.isin(lab_ink[es], let).astype(np.uint8)
-            # the same marks on both pages (an exclamation mark, dots, a drawing): nothing to do
             ec = np.zeros(full.shape, bool)
             yy, xx = nonzero_(lm)
             yy, xx = yy + es[0].start - y0, xx + es[1].start - x0
@@ -5077,7 +6008,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             ec[yy[k_], xx[k_]] = True
             k3_ = np.ones((5, 5), np.uint8)
             drawn = min(float(mean_((dilate_(ec.astype(np.uint8), k3_) > 0)[ink_c])) if ink_c.any() else 0.0, float(mean_((dilate_(ink_c.astype(np.uint8), k3_) > 0)[ec])) if ec.any() else 0.0)
-            if drawn > 0.75 and not lettered:                                       # a drawing, the same on both pages: it is not lettering
+            if drawn > 0.75 and not lettered:  # a drawing, the same on both pages: it is not lettering
                 if wiped:
                     out[sl][full] = C_in[sl][full]
                     text_layer[sl][full] = 0
@@ -5086,7 +6017,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             agree = float(sum_((ec & ink_c))) / max(1, int(sum_((ec | ink_c))))
             if not wiped and not lettered and agree > 0.35:
                 continue
-            if iou < 0.6 and not lettered:                         # an old letter down in a tip that the measured shape leaves out
+            if iou < 0.6 and not lettered:  # an old letter down in a tip that the measured shape leaves out
                 nz_, lz9_, sz9_, _ = components_((~cw).astype(np.uint8), connectivity=8)
                 for t in hits or []:
                     if t[0] not in ("text", "sfx") or t[1] < 0.4 or not _in_box(t[2:6], [("bubble", 1.0, x - 6, y - 6, w + 12, h + 12)], 0.95):
@@ -5098,15 +6029,15 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                         q = lz9_ == i
                         if float(mean_(full[q])) > 0.95:
                             continue
-                        full |= dilate_(q.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0       # (it touches nothing else, so all round it is paper)
+                        full |= dilate_(q.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0  # (it touches nothing else, so all round it is paper)
                 f = full.astype(np.uint8)
                 inner = er(7)
             room = er(9).astype(np.uint8)
-            if iou >= 0.6:                                         # lettering that touches the outline cuts pieces off the white: the English page's bubble shows its real shape
+            if iou >= 0.6:  # lettering that touches the outline cuts pieces off the white: the English page's bubble shows its real shape
                 ee = erode_(np.pad(ef, 1), np.ones((9, 9), np.uint8))[1:-1, 1:-1] > 0
                 f2 = full.copy()
                 f2[cy - y0:cy - y0 + iy.shape[0], cx - x0:cx - x0 + iy.shape[1]] |= ee[cy - ey:cy - ey + iy.shape[0], cx - ex:cx - ex + iy.shape[1]]
-                hu_ = np.zeros(full.shape, np.uint8)               # where the English bubble is bigger than this one, the drawing beside it stays: only white, or the old lettering itself, is added
+                hu_ = np.zeros(full.shape, np.uint8)  # where the English bubble is bigger than this one, the drawing beside it stays: only white, or the old lettering itself, is added
                 cv2.fillPoly(hu_, [cv2.convexHull(np.argwhere(full)[:, ::-1].astype(np.int32))], 1)
                 hz_ = np.zeros(full.shape, bool)
                 for q in hits or []:
@@ -5114,10 +6045,10 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                         hz_[max(0, q[3] - 4 - y0):max(0, q[3] + q[5] + 4 - y0), max(0, q[2] - 4 - x0):max(0, q[2] + q[4] + 4 - x0)] = True
                 f2 &= (dilate_(hu_, np.ones((7, 7), np.uint8)) > 0) | cw | hz_
                 lo9_ = [i for i in big if st_ink[i, 1] + st_ink[i, 3] > ey + eh or st_ink[i, 1] < ey]
-                if lo9_:                                           # the word runs on past a shape that was cut short: the shape goes on with it
+                if lo9_:  # the word runs on past a shape that was cut short: the shape goes on with it
                     e9_ = np.zeros(full.shape, bool)
                     e9_[max(0, min(int(st_ink[i, 1]) for i in lo9_) - 14 - y0):max(0, max(int(st_ink[i, 1] + st_ink[i, 3]) for i in lo9_) + 10 - y0), max(0, min(int(st_ink[i, 0]) for i in lo9_) - 12 - x0):max(0, max(int(st_ink[i, 0] + st_ink[i, 2]) for i in lo9_) + 12 - x0)] = True
-                    for q in hits or []:                           # with the old words of that place
+                    for q in hits or []:  # with the old words of that place
                         if q[0] in ("text", "sfx") and q[1] >= 0.3 and e9_[max(0, q[3] - y0):max(0, q[3] + q[5] - y0), max(0, q[2] - x0):max(0, q[2] + q[4] - x0)].any() and _in_box(q[2:6], [("bubble", 1.0, x - 20, y - 20, w + 40, h + 90)], 0.9):
                             e9_[max(0, q[3] + q[5] - 60 - y0):max(0, q[3] + q[5] + 4 - y0), max(0, q[2] - 4 - x0):max(0, q[2] + q[4] + 4 - x0)] = True
                     f2 |= e9_
@@ -5128,15 +6059,15 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                 m0_ = np.zeros(full.shape, bool)
                 m0_[y - y0:y - y0 + h, x - x0:x - x0 + w] = m0
                 m0_ |= erode_(morph_(np.pad(m0_.astype(np.uint8), 30), cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8)), np.ones((5, 5), np.uint8))[30:-30, 30:-30] > 0
-                line = np.isin(ld_, [i for i in np.unique(ld_[rimx]) if i > 0 and (float(mean_(f2[ld_ == i])) < 0.5 or float(mean_(m0_[ld_ == i])) < 0.3)])        # the outline and drawing running in from outside
-                if line.any():                                     # old lettering that touches the outline is not outline: the English page has no line there
+                line = np.isin(ld_, [i for i in np.unique(ld_[rimx]) if i > 0 and (float(mean_(f2[ld_ == i])) < 0.5 or float(mean_(m0_[ld_ == i])) < 0.3)])  # the outline and drawing running in from outside
+                if line.any():  # old lettering that touches the outline is not outline: the English page has no line there
                     lz_ = np.zeros(full.shape, bool)
                     for q in hits or []:
                         if q[0] in ("text", "sfx") and q[1] >= 0.3:
                             lz_[max(0, q[3] - 4 - y0):max(0, q[3] + q[5] + 4 - y0), max(0, q[2] - 4 - x0):max(0, q[2] + q[4] + 4 - x0)] = True
                     line &= ~lz_ | (dilate_(((ge[sl] < 170) & (dilate_(np.isin(lab_ink[sl], let).astype(np.uint8), np.ones((5, 5), np.uint8)) == 0)).astype(np.uint8), np.ones((17, 17), np.uint8)) > 0)
                 _, lf_ = labels_((f2 & ~line).astype(np.uint8), connectivity=4)
-                full = np.isin(lf_, np.unique(lf_[full & ~line])) & f2 & ~line                     # never across the outline
+                full = np.isin(lf_, np.unique(lf_[full & ~line])) & f2 & ~line  # never across the outline
                 f = morph_(full.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
                 full = f > 0
                 inner = er(7)
@@ -5146,16 +6077,16 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             zy, zx = nonzero_(room)
             if len(zy):
                 want = (float(zx.min() + zx.max() + 1) / 2, float(zy.min() + zy.max() + 1) / 2)
-                if iou >= 0.6:                                     # same bubble on both pages: the words keep their place in it
+                if iou >= 0.6:  # same bubble on both pages: the words keep their place in it
                     want = (0.5 * want[0] + 0.5 * ((es[1].start + es[1].stop) / 2.0 - x0), 0.5 * want[1] + 0.5 * ((es[0].start + es[0].stop) / 2.0 - y0))
                 fit = _fit_words(al, room, want, scales=(1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65) + ((0.6, 0.55) if lettered or wiped or mine else ()))
-            if (fit is None or fit[3] < 0.7) and len(zy):          # a box of another shape: the words are set in other lines
+            if (fit is None or fit[3] < 0.7) and len(zy):  # a box of another shape: the words are set in other lines
                 f2_ = _rewrap(al, room, (float(zx.min() + zx.max() + 1) / 2, float(zy.min() + zy.max() + 1) / 2), fit[3] + 0.1 if fit else 0.0)
                 fit = f2_ if f2_ is not None else fit
             if fit is not None and fit[3] < 0.68 and not lettered and not wiped and not mine and iou < 0.6 and hits:
-                fit = None                                         # the shape was measured too small: the pass that goes by the finder's box sets it at its proper size
+                fit = None  # the shape was measured too small: the pass that goes by the finder's box sets it at its proper size
         if fit is None:
-            if lettered and ink_got < 0.8 * ink_exp and iou < 0.6 and less and len(big) >= 0.6 * len(let) and max(int(st_ink[i, 0] + st_ink[i, 2]) for i in let) - min(int(st_ink[i, 0]) for i in let) > 0.95 * w:      # a word cut off by a narrower bubble: whole or not at all
+            if lettered and ink_got < 0.8 * ink_exp and iou < 0.6 and less and len(big) >= 0.6 * len(let) and max(int(st_ink[i, 0] + st_ink[i, 2]) for i in let) - min(int(st_ink[i, 0]) for i in let) > 0.95 * w:  # a word cut off by a narrower bubble: whole or not at all
                 m = full & any3((o != C_in[sl]))
                 out[sl][m] = C_in[sl][m]
                 text_layer[sl][m] = 0
@@ -5163,7 +6094,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                 seen[sl][full] = True
             elif lettered:
                 back.append((x, y, w, h, "check the words here: they do not fit this bubble"))
-            elif wiped:                                              # never leave a bubble empty
+            elif wiped:  # never leave a bubble empty
                 m = full
                 out[sl][m] = C_in[sl][m]
                 text_layer[sl][m] = 0
@@ -5172,7 +6103,6 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             continue
         a2, py, px, _sc = fit
         paper = np.median(C_in[sl][inner & cw], axis=0) if (inner & cw).any() else np.array([255, 255, 255])
-        # wipe what is written: marks that lie in the bubble, never the outline or drawing that runs in from outside
         nn, ln, sn, _ = components_((full & ~cw).astype(np.uint8), connectivity=8)
         rim = full & ~er(5)
         sat = (max3(c) - min3(c)) > 60
@@ -5183,20 +6113,20 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
                 wipe |= q
             elif not (dilate_(q.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & ~full).any() and any(t[0] in ("text", "sfx") and t[1] >= 0.4 and t[2] - 6 <= sn[i, 0] + x0 and t[3] - 6 <= sn[i, 1] + y0
                                                                                                                       and sn[i, 0] + sn[i, 2] + x0 <= t[2] + t[4] + 6 and sn[i, 1] + sn[i, 3] + y0 <= t[3] + t[5] + 6 for t in hits or []):
-                wipe |= q                                          # an old letter down in a narrow tip: it stands free of the outline
+                wipe |= q  # an old letter down in a narrow tip: it stands free of the outline
         if iou >= 0.6:
             wipe |= full & ~cw & ~line & erode_(np.pad(f, 1), np.ones((3, 3), np.uint8))[1:-1, 1:-1].astype(bool)
         wipe = (dilate_(wipe.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & full & ((gc[sl] > 130) | inner | sat)
         lay = np.zeros(full.shape, np.float32)
         lay[py:py + a2.shape[0], px:px + a2.shape[1]] = a2
         boxes.append((x0, y0, x1 - x0, y1 - y0, 1.0, full))
-        if lettered:                                               # the incomplete words go first
+        if lettered:  # the incomplete words go first
             wipe |= (dilate_((inner & ~ow & (max3(np.abs(c - o)) > 12)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & full
             wipe |= (dilate_((text_layer[sl] > 0.004).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & full
-        if lettered or (iou < 0.6 and mine and not open9_):                       # words of this bubble that had been laid down beside it, where the English page draws it wider, go away again
+        if lettered or (iou < 0.6 and mine and not open9_):  # words of this bubble that had been laid down beside it, where the English page draws it wider, go away again
             ch = any3((out != C_in))
             ch[sl] &= ~(f > 0)
-            for q in hits:                                         # the other bubbles keep theirs
+            for q in hits:  # the other bubbles keep theirs
                 own = max(0, min(x + w, q[2] + q[4]) - max(x, q[2])) * max(0, min(y + h, q[3] + q[5]) - max(y, q[3])) >= 0.5 * q[4] * q[5]
                 if q[0] == "bubble" and q[1] >= 0.4 and not own:
                     ch[max(0, q[3]):q[3] + q[5], max(0, q[2]):q[2] + q[4]] = False
@@ -5210,7 +6140,7 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
         m = lay > 0.004
         out[sl][m] = (paper[None, :] * (1.0 - lay[m][:, None])).astype(np.uint8)
         text_layer[sl][wipe | m] = lay[wipe | m]
-        ln_ = (dilate_(line.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~full & ~m      # the outline as it was
+        ln_ = (dilate_(line.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~full & ~m  # the outline as it was
         out[sl][ln_] = C_in[sl][ln_]
         text_layer[sl][ln_] = 0
         seen[sl][full] = True
@@ -5218,7 +6148,6 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
         made.append((x, y, w, h))
         if log:
             say("RESCUED", "", (x, y, w, h), "scale", _sc)
-    # specks of coloured lettering left in a bubble whose lettering was otherwise wiped
     for x, y, w, h, fillr, m0 in boxes:
         if fillr < 0.45 or sum_(m0) > 0.02 * H * W:
             continue
@@ -5229,9 +6158,9 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             continue
         cq, _ = cv2.findContours(z, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         hz = cv2.fillPoly(np.zeros_like(z), [cv2.convexHull(np.concatenate(cq))], 1)
-        if sum_(hz) <= 1.35 * sum_(z):                             # the letters bit pieces out of the edge of the white
+        if sum_(hz) <= 1.35 * sum_(z):  # the letters bit pieces out of the edge of the white
             cz = C_in[y0:y1, x0:x1].astype(np.int16)
-            wall = (max3(cz) < 130) & (max3(cz) - min3(cz) <= 40)          # never across the black outline
+            wall = (max3(cz) < 130) & (max3(cz) - min3(cz) <= 40)  # never across the black outline
             _, lw_ = labels_(((hz > 0) & ~wall).astype(np.uint8), connectivity=4)
             iw_ = np.unique(lw_[(z > 0) & ~wall])
             z = ((hz > 0) & np.isin(lw_, iw_[iw_ > 0])).astype(np.uint8)
@@ -5245,11 +6174,11 @@ def rescue_bubbles(out: np.ndarray, C_in: np.ndarray, C_det: np.ndarray, Ew: np.
             continue
         hue = np.median(c[gone], axis=0)
         v_ = c - c.mean(axis=2, keepdims=True); hv = hue - mean_(hue)
-        near = (v_ @ hv) >= 0.9 * np.linalg.norm(v_, axis=2) * np.linalg.norm(hv)               # the same colour, however light or dark
+        near = (v_ @ hv) >= 0.9 * np.linalg.norm(v_, axis=2) * np.linalg.norm(hv)  # the same colour, however light or dark
         left &= near
         nl, ll, sl_, _ = components_(left.astype(np.uint8), connectivity=8)
         for i in range(1, nl):
-            if sl_[i, 4] > 0.5 * int(sum_(gone)):                  # a piece of the drawing in the same colour
+            if sl_[i, 4] > 0.5 * int(sum_(gone)):  # a piece of the drawing in the same colour
                 left[ll == i] = False
         left = (dilate_(left.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & z & (sp > 14)
         t = text_layer[y0:y1, x0:x1]
@@ -5286,7 +6215,7 @@ def _words_alpha(es: tuple, let: list, alpha: np.ndarray, ge: np.ndarray, st_ink
         n, lb, st, _ = components_((ge[es] < 185).astype(np.uint8), connectivity=8)
         got = np.bincount(lb[m], minlength=n)
         whole_ = [int(st[i, 3]) for i in range(1, n) if got[i] > 0.1 * st[i, 4] and st[i, 4] >= 25 and st[i, 3] <= 3 * max(mh, 8) and st[i, 3] >= 0.6 * mh]
-        if len(whole_) >= 3:                                      # (in small lettering only parts of a letter are solid ink: the height is that of the whole letters)
+        if len(whole_) >= 3:  # (in small lettering only parts of a letter are solid ink: the height is that of the whole letters)
             mh = max(mh, float(np.percentile(whole_, 60)))
         other = np.bincount(lb[(lab_ink[es] > 0) & ~hard], minlength=n)
         bs = [st_ink[i] for i in let if st_ink[i, 3] >= 0.55 * mh]
@@ -5294,7 +6223,7 @@ def _words_alpha(es: tuple, let: list, alpha: np.ndarray, ge: np.ndarray, st_ink
         ey, ex = es[0].start, es[1].start
         for i in range(1, n):
             x, y, w, h, a = (int(v) for v in st[i])
-            if got[i] > 0.1 * a:                                   # a thin letter whose finer strokes are only grey: the whole of it
+            if got[i] > 0.1 * a:  # a thin letter whose finer strokes are only grey: the whole of it
                 if got[i] < 0.95 * a and h <= 1.4 * mh and w <= 14.0 * mh and other[i] < 0.25 * a:
                     m |= dilate_((lb == i).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
                 continue
@@ -5309,7 +6238,7 @@ def _words_alpha(es: tuple, let: list, alpha: np.ndarray, ge: np.ndarray, st_ink
             tight_ = any(min(Y + h, b[1] + b[3]) - max(Y, b[1]) > 0.6 * h and max(X - b[0] - b[2], b[0] - X - w) <= 0.35 * mh for b in bs)
             if float(mean_((ge[es][q][rg] >= 215))) < (0.45 if tight_ else 0.8):
                 continue
-            rr = int(0.5 * mh)                                     # a scratch of the drawing beside the words is no letter: nothing of the drawing may be near
+            rr = int(0.5 * mh)  # a scratch of the drawing beside the words is no letter: nothing of the drawing may be near
             wd = (slice(max(0, Y - rr), Y + h + rr), slice(max(0, X - rr), X + w + rr))
             oth = np.unique(lab_ink[wd])
             if any(int(i_) not in sl_ and max(int(st_ink[i_, 2]), int(st_ink[i_, 3])) > 1.6 * mh for i_ in oth if i_):
@@ -5331,7 +6260,7 @@ def give_back_art(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_
     for q in hits or []:
         if q[0] in ("text", "sfx") and q[1] >= 0.3:
             t[max(0, q[3] - 4):q[3] + q[5] + 4, max(0, q[2] - 4):q[2] + q[4] + 4] = True
-    if placed is not None:                                        # words another step laid down on purpose
+    if placed is not None:  # words another step laid down on purpose
         t |= placed
     m0 = (ch & nonw & ~t).astype(np.uint8)
     if not m0.any():
@@ -5360,13 +6289,13 @@ def give_back_art(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_
             continue
         f_ = c[sl][g & nonw[sl]]
         if len(f_) > 400 and float(mean_((np.abs(f_ - np.median(f_, axis=0)).max(axis=1) <= 26))) > 0.93:
-            continue                                               # one flat colour: the ground the words stand on, no drawing
+            continue  # one flat colour: the ground the words stand on, no drawing
         z = g & ch[sl] | (g & (text_layer[sl] > 0.004))
-        if covered is not None:                                    # before the words are centred: the English page's lines of this drawing go too, and no word may be moved onto it
+        if covered is not None:  # before the words are centred: the English page's lines of this drawing go too, and no word may be moved onto it
             z |= dilate_((g & (nonw[sl] | (ge[sl] < 200))).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
             z &= ~t[sl]
             covered[sl][dilate_(z.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = False
-        if covered is None and (text_layer[sl][z] > 0.3).any():   # words lie on it: a letter stays on top, only the English page's own lines of the drawing go
+        if covered is None and (text_layer[sl][z] > 0.3).any():  # words lie on it: a letter stays on top, only the English page's own lines of the drawing go
             nt_, lt_, _, _ = components_((text_layer[sl] > 0.1).astype(np.uint8), connectivity=8)
             dk_ = dilate_((gc[sl] < 130).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
             tot_ = np.maximum(1, np.bincount(lt_.ravel(), minlength=nt_))
@@ -5414,11 +6343,11 @@ def clear_remnants(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarr
     n_ = 0
     c_ = C_in.astype(np.int16)
     _, lw, sw, _ = components_(((max3(c_) < 130) & (max3(c_) - min3(c_) < 50)).astype(np.uint8), connectivity=8)
-    inz = np.bincount(lw[z > 0], minlength=len(sw))                # how much of each dark piece lies inside the lettering's box: an outline runs on beyond it
-    dn_ = ((max3(out) < 140) & ~((max3(c_) - min3(c_) > 50) & (max3(cv2.absdiff(C_in, out)) <= 30))).astype(np.uint8)     # (dark green or blue that has not changed is old ink)  new letters, wherever they stand now: what crosses an old letter belongs to the new one
+    inz = np.bincount(lw[z > 0], minlength=len(sw))  # how much of each dark piece lies inside the lettering's box: an outline runs on beyond it
+    dn_ = ((max3(out) < 140) & ~((max3(c_) - min3(c_) > 50) & (max3(cv2.absdiff(C_in, out)) <= 30))).astype(np.uint8)  # (dark green or blue that has not changed is old ink)  new letters, wherever they stand now: what crosses an old letter belongs to the new one
     _, ln_, sn_, _ = components_(dn_, connectivity=8)
     ch_ = max3(cv2.absdiff(C_in, out)) > 60
-    nw_ = np.bincount(ln_[ch_ & (dn_ > 0)], minlength=len(sn_)) / np.maximum(1, sn_[:, 4]) > 0.12       # (a letter may lie on old ink for the most part; a leftover has nothing new)
+    nw_ = np.bincount(ln_[ch_ & (dn_ > 0)], minlength=len(sn_)) / np.maximum(1, sn_[:, 4]) > 0.12  # (a letter may lie on old ink for the most part; a leftover has nothing new)
     nw_[0] = False
     nw_ = dilate_(nw_[ln_].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     words = nw_ if words is None else words | nw_
@@ -5430,7 +6359,7 @@ def clear_remnants(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarr
         dark = (mx < 130) & (mx - mn < 50) & (z[sl] > 0)
         ch = max3(np.abs(c - out[sl].astype(np.int16))) > 30
         if not dark.any() or float(mean_(ch[dark])) < 0.7:
-            continue                                              # its old words are still there on the whole
+            continue  # its old words are still there on the whole
         n, lb, st, _ = components_(dark.astype(np.uint8), connectivity=8)
         for i in range(1, n):
             x, y, w, h, a = (int(v) for v in st[i])
@@ -5440,12 +6369,12 @@ def clear_remnants(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarr
             cm = lb[p] == i
             w_ = int(np.bincount(lw[sl][p][cm]).argmax())
             if inz[w_] < 0.8 * sw[w_, 4] or max(int(sw[w_, 2]), int(sw[w_, 3])) > 170:
-                continue                                           # the bubble's own outline, or drawing
+                continue  # the bubble's own outline, or drawing
             rest = cm & ~ch[p]
             if sum_(rest) < 5:
                 continue
             own9 = [t for t in hits if t[0] in ("text", "sfx") and t[1] >= 0.3 and t[2] - 6 <= x + sl[1].start and t[3] - 6 <= y + sl[0].start and x + w + sl[1].start <= t[2] + t[4] + 6 and y + h + sl[0].start <= t[3] + t[5] + 6]
-            if own9:                                               # the words that this piece belongs to are still standing on the whole
+            if own9:  # the words that this piece belongs to are still standing on the whole
                 t = min(own9, key=lambda q9: q9[4] * q9[5])
                 k9 = tuple(int(v) for v in t[2:6])
                 if k9 not in stand9:
@@ -5464,10 +6393,9 @@ def clear_remnants(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarr
             if m.any() and int(sum_((out[sl][p][m].min(axis=1) < 225))) > 4:
                 n_ += 1
             if words is not None:
-                m &= ~words[sl][p]                                 # a new letter lies on the old one there
+                m &= ~words[sl][p]  # a new letter lies on the old one there
             pp_ = out[sl][p][(mn[p] >= 200) & ~m]
             out[sl][p][m] = np.median(pp_, axis=0).astype(np.uint8) if len(pp_) > 20 else 255
-    # the same for coloured old lettering: a piece in the colour of the words that were wiped here
     for q in hits:
         if q[0] not in ("text", "sfx") or q[1] < 0.3 or not _in_box(q[2:6], hits, 0.7, 0.4):
             continue
@@ -5492,7 +6420,7 @@ def clear_remnants(out: np.ndarray, C_in: np.ndarray, hits, text_layer: np.ndarr
             if tracing() and a > 60:
                 say('COLREST', "", (x + sl[1].start, y + sl[0].start, w, h, a), round(v9, 2), int(sum_(col)))
             if v9 < (0.9 if a < 400 else 0.8):
-                continue                                           # it touches the drawing: it is drawing
+                continue  # it touches the drawing: it is drawing
             m = (dilate_((lb == i).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0) & (text_layer[sl] <= 0.004) & (near | (min3(c) > 150) | (max3(np.abs(c - (md + 255) / 2)) < 60))
             pp_ = out[sl][(min3(c) >= 225) & ~m]
             if words is not None:
@@ -5527,13 +6455,13 @@ def add_bits(out: np.ndarray, hits, ge: np.ndarray, alpha: np.ndarray, st_ink: n
         hs = [int(st_ink[i, 3]) for i in let if st_ink[i, 4] >= 25]
         mh = float(np.percentile(hs, 60)) if hs else 20.0
         near = lambda q: any(min(q[1] + q[3], st_ink[j, 1] + st_ink[j, 3] + 0.2 * mh) - max(q[1], st_ink[j, 1] - 0.2 * mh) > 0.6 * q[3] and max(q[0] - st_ink[j, 0] - st_ink[j, 2], st_ink[j, 0] - q[0] - q[2]) <= 0.8 * mh for j in let)
-        for i in np.unique(lab_ink[sl]):                           # small ink that is not there
+        for i in np.unique(lab_ink[sl]):  # small ink that is not there
             if i and int(i) not in let and 5 <= st_ink[i, 4] and st_ink[i, 3] <= 1.3 * mh and st_ink[i, 2] <= 0.6 * mh and cnt[i] < 0.1 * st_ink[i, 4] and near(st_ink[i]):
                 rr = int(0.5 * mh)
                 X, Y, w_, h_ = (int(v) for v in st_ink[i, :4])
                 oth = np.unique(lab_ink[max(0, Y - rr):Y + h_ + rr, max(0, X - rr):X + w_ + rr])
                 if any(int(j) not in let and max(int(st_ink[j, 2]), int(st_ink[j, 3])) > 1.6 * mh for j in oth if j):
-                    continue                                       # part of the drawing beside the words
+                    continue  # part of the drawing beside the words
                 let.append(int(i))
         a = _words_alpha(sl, let, alpha, ge, st_ink, lab_ink)
         new = (a > 0.02) & ~(dilate_((text_layer[sl] > 0.02).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
@@ -5558,7 +6486,7 @@ def _letters_near(z: tuple, ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndar
     X0, Y0, X1, Y1 = z
     P = 90
     sl = (slice(max(0, Y0 - P), min(H, Y1 + P)), slice(max(0, X0 - P), min(W, X1 + P)))
-    cap = max(130, int((0.75 if X1 - X0 > 1.5 * (Y1 - Y0) else 0.6) * (Y1 - Y0)))      # (one row of letters fills the bubble's height)
+    cap = max(130, int((0.75 if X1 - X0 > 1.5 * (Y1 - Y0) else 0.6) * (Y1 - Y0)))  # (one row of letters fills the bubble's height)
     ids = np.unique(lab_ink[sl])
     ok = {}
     for i in ids[ids > 0]:
@@ -5575,15 +6503,15 @@ def _letters_near(z: tuple, ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndar
     if len(big) < 2:
         return []
     mh = float(np.median([ok[i][3] for i in big]))
-    big = [i for i in big if 0.5 * mh <= ok[i][3] <= 1.9 * mh or len(big) >= 3 and 1.9 * mh < ok[i][3] <= 2.6 * mh and sum(1 for j in big if j != i and ok[j][3] <= 1.9 * mh and min(ok[i][0] + ok[i][2], ok[j][0] + ok[j][2]) - max(ok[i][0], ok[j][0]) >= 0.6 * ok[j][2]) >= 0.8 * (len(big) - 1) and ok[i][2] <= 2.6 * mh and ok[i][4] >= 0.35 * ok[i][2] * ok[i][3]]      # (a shout can start with a letter twice as big)
+    big = [i for i in big if 0.5 * mh <= ok[i][3] <= 1.9 * mh or len(big) >= 3 and 1.9 * mh < ok[i][3] <= 2.6 * mh and sum(1 for j in big if j != i and ok[j][3] <= 1.9 * mh and min(ok[i][0] + ok[i][2], ok[j][0] + ok[j][2]) - max(ok[i][0], ok[j][0]) >= 0.6 * ok[j][2]) >= 0.8 * (len(big) - 1) and ok[i][2] <= 2.6 * mh and ok[i][4] >= 0.35 * ok[i][2] * ok[i][3]]  # (a shout can start with a letter twice as big)
     if not big:
         return []
     md_ = float(np.median([ok[i][5] for i in big]))
-    big = [i for i in big if ok[i][5] >= 0.5 * md_]                 # a thin line (an outline, a motion line) is not a letter
+    big = [i for i in big if ok[i][5] >= 0.5 * md_]  # a thin line (an outline, a motion line) is not a letter
     ok = {i: b for i, b in ok.items() if b[5] >= 0.5 * md_ or b[3] < 0.5 * mh}
     near = lambda a, b, dx, dy: max(a[0] - b[0] - b[2], b[0] - a[0] - a[2]) <= dx * mh and max(a[1] - b[1] - b[3], b[1] - a[1] - a[3]) <= dy * mh
     let, todo = set(big), list(big)
-    while todo:                                                    # neighbours in the same line, and the dots and short strokes that belong to it
+    while todo:  # neighbours in the same line, and the dots and short strokes that belong to it
         j = todo.pop()
         for i, b in ok.items():
             if i in let:
@@ -5596,19 +6524,19 @@ def _letters_near(z: tuple, ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndar
                 if row or b[1] + b[3] <= ok[j][1] + ok[j][3] + 0.2 * mh:
                     todo.append(i)
     dots = [i for i, b in ok.items() if i not in let and max(b[2], b[3]) <= 0.4 * mh and max(b[2], b[3]) <= 1.7 * min(b[2], b[3])]
-    for i in dots:                                                 # "..." on a line of its own
+    for i in dots:  # "..." on a line of its own
         b = ok[i]
         row_ = [j for j in dots if abs(ok[j][1] - b[1]) <= 0.2 * mh and abs(ok[j][0] - b[0]) <= 1.6 * mh]
         if len(row_) >= 2 and any(near(b, ok[j], 1.0, 1.5) for j in big):
             let.add(i)
     again, broken = True, False
-    while again:                                                   # an I is thin on a small scan: anything as high as a letter standing in the line belongs to it
+    while again:  # an I is thin on a small scan: anything as high as a letter standing in the line belongs to it
         again = False
         for i in ids[ids > 0]:
             i = int(i)
             b = tuple(int(v) for v in st_ink[i, :5])
             if strict and i not in let and 0.55 * mh <= b[3] <= 2.6 * mh and 2.2 * mh < b[2] <= 20 * mh and any(min(b[1] + b[3], ok[j][1] + ok[j][3]) - max(b[1], ok[j][1]) > 0.5 * ok[j][3] and near(b, ok[j], 0.75, 0) for j in let if ok[j][3] >= 0.55 * mh):
-                broken = True                                      # letters joined to each other
+                broken = True  # letters joined to each other
                 if tracing():
                     say("JOINED", b, mh)
             if i in let or not 0.55 * mh <= b[3] <= 1.6 * mh or b[2] > 2.2 * mh or b[4] < 6:
@@ -5624,7 +6552,7 @@ def _letters_near(z: tuple, ge: np.ndarray, st_ink: np.ndarray, lab_ink: np.ndar
                 again = True
             else:
                 broken = True
-    if strict and broken:                                          # some letters of these words can't be taken out whole
+    if strict and broken:  # some letters of these words can't be taken out whole
         return []
     wid = [i for i in let if ok[i][3] >= 0.5 * mh]
     out_ = sum(1 for i in wid if not (X0 - 0.35 * (X1 - X0) - 20 <= ok[i][0] + ok[i][2] / 2 <= X1 + 0.35 * (X1 - X0) + 20 and Y0 - 40 <= ok[i][1] + ok[i][3] / 2 <= Y1 + 40))
@@ -5639,12 +6567,12 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
     done, left, taken = 0, [], np.zeros((H, W), bool)
     mine = np.zeros((H, W), bool)
     todo_ = [tuple(q) + (False,) for q in _merge_boxes(hits, "text", 0.3)]
-    for X0, Y0, X1, Y1, _p, wider_ in todo_:                       # (the list grows: see "more rows")
+    for X0, Y0, X1, Y1, _p, wider_ in todo_:  # (the list grows: see "more rows")
         X0, Y0, X1, Y1 = max(0, X0), max(0, Y0), min(W, X1), min(H, Y1)
         if (X1 - X0) * (Y1 - Y0) > 0.08 * H * W:
             continue
         if any(q[0] == "sfx" and q[1] > min(_p, 0.5) - 0.1 and max(0, min(X1, q[2] + q[4]) - max(X0, q[2])) * max(0, min(Y1, q[3] + q[5]) - max(Y0, q[3])) >= 0.5 * (X1 - X0) * (Y1 - Y0) for q in hits) and not _in_box((X0, Y0, X1 - X0, Y1 - Y0), hits, 0.6, 0.4):
-            continue                                              # a sound effect on the drawing
+            continue  # a sound effect on the drawing
         P = 220
         w_ = (slice(max(0, Y0 - P), min(H, Y1 + P)), slice(max(0, X0 - P), min(W, X1 + P)))
         oy, ox = w_[0].start, w_[1].start
@@ -5653,7 +6581,7 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
         bx[Y0 - oy:Y1 - oy, X0 - ox:X1 - ox] = 1
         rg = (dilate_(bx, np.ones((41, 41), np.uint8)) > 0)
         rg &= bx == 0
-        px = c[rg & ((max3(c) < 130) | (c[..., 0] * 0.114 + c[..., 1] * 0.587 + c[..., 2] * 0.299 < 75))]      # (a deep red or blue counts as dark too)
+        px = c[rg & ((max3(c) < 130) | (c[..., 0] * 0.114 + c[..., 1] * 0.587 + c[..., 2] * 0.299 < 75))]  # (a deep red or blue counts as dark too)
         if log and len(px) > 0.05 * int(sum_(rg)):
             say("DARKW?", "", (X0, Y0, X1 - X0, Y1 - Y0), round(len(px) / int(sum_(rg)), 2), np.median(px, axis=0), round(float(mean_((np.abs(px - np.median(px, axis=0)).max(axis=1) <= 26))), 2))
         if len(px) < 0.25 * int(sum_(rg)):
@@ -5664,8 +6592,7 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
             continue
         old = bx > 0
         if float(mean_((max3(np.abs(c - out[w_].astype(np.int16))) > 30)[old & ~pan]) if (old & ~pan).any() else 1.0) > 0.97:
-            continue                                              # done already
-        # the Japanese label: what is not panel, with the ink inside its white edge
+            continue  # done already
         big = lambda m, lo: (lambda q: np.isin(q[1], [i for i in range(1, q[0]) if q[2][i, 4] >= lo or q[2][i, 0] == 0 or q[2][i, 1] == 0 or q[2][i, 0] + q[2][i, 2] == m.shape[1] or q[2][i, 1] + q[2][i, 3] == m.shape[0]]))(components_(m.astype(np.uint8), connectivity=4))
         pc = big(pan, 1500)
         n, lb, st, _ = components_((~pc).astype(np.uint8), connectivity=8)
@@ -5678,13 +6605,13 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
             if float(mean_(near_[q])) > 0.97:
                 J |= q
             elif float(mean_(q[old])) > 0.02:
-                art = True                                        # it runs into the drawing
+                art = True  # it runs into the drawing
         if art or sum_(J) < 200:
             if log:
                 say("DARKW art", "", (X0, Y0, X1 - X0, Y1 - Y0), art, int(sum_(J)))
             left.append((X0, Y0, X1 - X0, Y1 - Y0, "words on the drawing"))
             ch = max3(np.abs(c - out[w_].astype(np.int16))) > 0
-            if J.any() and (ch & (dilate_(bx, np.ones((61, 61), np.uint8)) > 0)).any() and float(mean_(ch[old & ~pan])) < 0.97:      # English over Japanese that is still partly there: as it was
+            if J.any() and (ch & (dilate_(bx, np.ones((61, 61), np.uint8)) > 0)).any() and float(mean_(ch[old & ~pan])) < 0.97:  # English over Japanese that is still partly there: as it was
                 for q in hits:
                     if q[0] == "bubble" and q[1] >= 0.4:
                         ch[max(0, q[3] - oy):max(0, q[3] + q[5] - oy), max(0, q[2] - ox):max(0, q[2] + q[4] - ox)] = False
@@ -5694,9 +6621,8 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
                 out[w_][m_] = C_in[w_][m_]
                 text_layer[w_][m_] = 0
             continue
-        # the English label
         g = ge[w_]
-        if float(mean_((g[rg] < 100))) < 0.4:                     # black words on a grey tone (a sound effect in the water): no label on a dark panel
+        if float(mean_((g[rg] < 100))) < 0.4:  # black words on a grey tone (a sound effect in the water): no label on a dark panel
             left.append((X0, Y0, X1 - X0, Y1 - Y0, "no clear English words at this place"))
             continue
         ec = big(g < 90, 1500)
@@ -5712,11 +6638,10 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
             for i in good:
                 if i not in pick and max(st[i, 0] - st[j, 0] - st[j, 2], st[j, 0] - st[i, 0] - st[i, 2]) <= 14 and max(st[i, 1] - st[j, 1] - st[j, 3], st[j, 1] - st[i, 1] - st[i, 3]) <= 8:
                     pick.add(i); todo.append(i)
-        # an outline of the drawing beside the words (long and thin), and what lies apart from the words, is no lettering
         pick = {i for i in pick if not (max(st[i, 2], st[i, 3]) > 90 and st[i, 4] < 0.22 * st[i, 2] * st[i, 3])}
         hs7 = [int(st[i, 3]) for i in pick if 30 <= st[i, 3] <= 150 and st[i, 4] >= 0.25 * st[i, 2] * st[i, 3]]
-        hs7 = float(np.percentile(hs7, 60)) if len(hs7) >= 3 else 0.0      # (big white letters among others of about their size stay)
-        pick = {i for i in pick if max(st[i, 2], st[i, 3]) <= 150 or max(st[i, 2], st[i, 3]) <= 2.4 * hs7 and st[i, 4] >= 0.35 * st[i, 2] * st[i, 3] or float(sum_((ink & (lb == i)))) >= 0.2 * float(sum_((ink & (lb == i))) + sum_(((g > 190) & (lb == i))))}      # (a big white outline without lettering in it is the bubble's)
+        hs7 = float(np.percentile(hs7, 60)) if len(hs7) >= 3 else 0.0  # (big white letters among others of about their size stay)
+        pick = {i for i in pick if max(st[i, 2], st[i, 3]) <= 150 or max(st[i, 2], st[i, 3]) <= 2.4 * hs7 and st[i, 4] >= 0.35 * st[i, 2] * st[i, 3] or float(sum_((ink & (lb == i)))) >= 0.2 * float(sum_((ink & (lb == i))) + sum_(((g > 190) & (lb == i))))}  # (a big white outline without lettering in it is the bubble's)
         if pick:
             m_ = np.isin(lb, list(pick)).astype(np.uint8)
             _, l_ = labels_(dilate_(m_, np.ones((23, 23), np.uint8)))
@@ -5725,13 +6650,13 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
             kb_ = int(sz[1:].argmax()) + 1
             xs_ = nonzero_((l_ == kb_) & (m_ > 0))[1]
             okc = set()
-            for q_ in range(1, len(sz)):                           # the other lines stand above or below the main one; what stands beside it is drawing
+            for q_ in range(1, len(sz)):  # the other lines stand above or below the main one; what stands beside it is drawing
                 xq_ = nonzero_((l_ == q_) & (m_ > 0))[1]
                 if len(xq_) and (q_ == kb_ or sz[q_] >= 0.2 * sz[kb_] and min(xq_.max(), xs_.max()) - max(xq_.min(), xs_.min()) >= 0.5 * min(np.ptp(xq_), np.ptp(xs_))):
                     okc.add(q_)
             hs8 = [int(st[i, 3]) for i in pick if l_[lb == i][0] == kb_ and st[i, 3] >= 14]
             hs8 = float(np.percentile(hs8, 60)) if hs8 else 0.0
-            for _ in range(3):                                     # the first letters of a word set in steps stand beside the rest: white all over and of the same size, close to it
+            for _ in range(3):  # the first letters of a word set in steps stand beside the rest: white all over and of the same size, close to it
                 for i in list(pick):
                     q_ = int(l_[lb == i][0])
                     if q_ in okc or not hs8 or not 0.6 * hs8 <= st[i, 3] <= 1.8 * hs8 or st[i, 2] > 1.6 * hs8 or float(mean_((g[lb == i] > 180))) < 0.6 or st[i, 4] < 0.25 * st[i, 2] * st[i, 3]:
@@ -5739,15 +6664,15 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
                     if any(int(l_[lb == j][0]) in okc and st[j, 3] >= 0.6 * hs8 and max(st[i, 0] - st[j, 0] - st[j, 2], st[j, 0] - st[i, 0] - st[i, 2]) <= 0.6 * hs8
                            and max(st[i, 1] - st[j, 1] - st[j, 3], st[j, 1] - st[i, 1] - st[i, 3]) <= 0.35 * hs8 for j in pick if j != i):
                         okc.add(q_)
-            pick = {i for i in pick if l_[lb == i][0] in okc or max(st[i, 2], st[i, 3]) <= 16 and big9[lb == i].any()}      # (the dots of a sentence stand apart)
-        def back_(i):                                              # a lone stroke that leans backwards is a bit of an outline: no letter looks like that
+            pick = {i for i in pick if l_[lb == i][0] in okc or max(st[i, 2], st[i, 3]) <= 16 and big9[lb == i].any()}  # (the dots of a sentence stand apart)
+        def back_(i):  # a lone stroke that leans backwards is a bit of an outline: no letter looks like that
             if st[i, 3] < 14 or st[i, 2] < 5 or st[i, 4] > 0.55 * st[i, 2] * st[i, 3]:
                 return False
             yy9, xx9 = nonzero_(lb[st[i, 1]:st[i, 1] + st[i, 3], st[i, 0]:st[i, 0] + st[i, 2]] == i)
             return len(yy9) > 20 and float(np.corrcoef(yy9, xx9)[0, 1]) > 0.88
         pick = {i for i in pick if not back_(i)}
         hm9 = [int(st[i, 3]) for i in pick if st[i, 3] >= 14]
-        if len(hm9) >= 4:                                          # a big piece among the letters that this page has close by too (a drop of sweat, the points of a collar) is drawing
+        if len(hm9) >= 4:  # a big piece among the letters that this page has close by too (a drop of sweat, the points of a collar) is drawing
             hm9 = float(np.percentile(hm9, 75))
             lt9 = (~pc & ~(dilate_(bx, np.ones((9, 9), np.uint8)) > 0) & (max3(c) >= 170)).astype(np.uint8)
             raw9 = lt9.astype(np.float32)
@@ -5756,13 +6681,13 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
             for i in sorted(pick, key=lambda i: -max(st[i, 2], st[i, 3])):
                 x9, y9, w9_, h9_ = (int(v) for v in st[i, :4])
                 if max(w9_, h9_) <= 1.3 * hm9 and not any(max(x9 - st[k, 0] - st[k, 2], st[k, 0] - x9 - w9_) <= 1.2 * hm9 and min(y9 + h9_, st[k, 1] + st[k, 3]) - max(y9, st[k, 1]) >= 0.7 * h9_ for k in gone9):
-                    continue                                       # (small points in a row with a big one go with it)
+                    continue  # (small points in a row with a big one go with it)
                 R9 = 50
                 z9 = lt9[max(0, y9 - R9):y9 + h9_ + R9, max(0, x9 - R9):x9 + w9_ + R9]
                 t9 = ((lb[y9:y9 + h9_, x9:x9 + w9_] == i) & (g[y9:y9 + h9_, x9:x9 + w9_] > 170)).astype(np.float32)
                 if sum_(t9) < 40 or z9.shape[0] < h9_ or z9.shape[1] < w9_:
                     continue
-                t8 = np.pad(t9.astype(np.uint8), 8)                # the same shape standing free there, not just some bright ground
+                t8 = np.pad(t9.astype(np.uint8), 8)  # the same shape standing free there, not just some bright ground
                 r8 = (dilate_(t8, np.ones((15, 15), np.uint8)) - dilate_(t8, np.ones((9, 9), np.uint8))).astype(np.float32)
                 z8, y8 = np.pad(z9, 8), np.pad(raw9[max(0, y9 - R9):y9 + h9_ + R9, max(0, x9 - R9):x9 + w9_ + R9], 8)
                 v8 = cv2.matchTemplate(z8, t8.astype(np.float32), cv2.TM_CCORR) / float(sum_(t9)) - 0.8 * cv2.matchTemplate(y8, r8, cv2.TM_CCORR) / max(1.0, float(sum_(r8)))
@@ -5776,14 +6701,14 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
         plain = False
         if log and m.any():
             say("DARKW ink", ii, wi, nl, [(int(st[i, 2]), int(st[i, 3]), int(st[i, 4]), round(float(mean_((g[lb == i] > 180))), 2)) for i in list(pick)[:20]])
-        if m.any() and not 0.2 < ii / max(1, ii + wi) < 0.8:       # plain white letters (no edge round them)
-            lk = [i for i in pick if 14 <= st[i, 3] <= max(150, 2.4 * hs7) and st[i, 2] <= 150 and st[i, 4] >= 60 and float(mean_((g[lb == i] > 180))) > 0.25 and float(sum_((g[lb == i] > 180))) > 0.45 * float(sum_((g[lb == i] >= 90)))]      # (the dark inside of an O does not count)
+        if m.any() and not 0.2 < ii / max(1, ii + wi) < 0.8:  # plain white letters (no edge round them)
+            lk = [i for i in pick if 14 <= st[i, 3] <= max(150, 2.4 * hs7) and st[i, 2] <= 150 and st[i, 4] >= 60 and float(mean_((g[lb == i] > 180))) > 0.25 and float(sum_((g[lb == i] > 180))) > 0.45 * float(sum_((g[lb == i] >= 90)))]  # (the dark inside of an O does not count)
             if len(lk) >= 3:
-                mh_ = float(np.percentile([st[i, 3] for i in lk], 75))      # (dots must not outvote the letters)
+                mh_ = float(np.percentile([st[i, 3] for i in lk], 75))  # (dots must not outvote the letters)
                 lk = [i for i in lk if 0.5 * mh_ <= st[i, 3] <= 2 * mh_]
                 own9 = set(lk)
                 grew = True
-                while grew:                                        # the dots of a sentence, one after the other
+                while grew:  # the dots of a sentence, one after the other
                     more = {i for i in pick - own9 if st[i, 3] < 0.6 * mh_ and st[i, 2] < 0.6 * mh_ and float(mean_((g[lb == i] > 160))) > 0.3
                             and any(max(st[i, 0] - st[j, 0] - st[j, 2], st[j, 0] - st[i, 0] - st[i, 2]) <= 0.6 * mh_ and max(st[i, 1] - st[j, 1] - st[j, 3], st[j, 1] - st[i, 1] - st[i, 3]) <= (0.6 * mh_ if j in lk else 0.15 * mh_) for j in own9)}
                     own9 |= more
@@ -5804,7 +6729,7 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
         if log:
             jy_, jx_ = nonzero_(J)
             say("DARKW", "", (X0, Y0, X1 - X0, Y1 - Y0), "pieces", len(pick), "scale", fit and fit[3], "J", (int(jx_.min()) + ox, int(jy_.min()) + oy, int(jx_.max()) + ox, int(jy_.max()) + oy), "want", (round(want[0]) + ox, round(want[1]) + oy), "size", m[cr].shape[::-1], "got", fit and (fit[2] + fit[0].shape[1] // 2 + ox, fit[1] + fit[0].shape[0] // 2 + oy))
-        if m[cr].shape[0] > 1.3 * np.ptp(nonzero_(J)[0]) and (fit is None or abs(fit[1] + fit[0].shape[0] / 2.0 - want[1]) > 40):      # more rows than were found here (a list, a table): the whole list, or nothing
+        if m[cr].shape[0] > 1.3 * np.ptp(nonzero_(J)[0]) and (fit is None or abs(fit[1] + fit[0].shape[0] / 2.0 - want[1]) > 40):  # more rows than were found here (a list, a table): the whole list, or nothing
             if not wider_:
                 todo_.append((min(X0, cr[1].start + ox), min(Y0, cr[0].start + oy), max(X1, cr[1].stop + ox), max(Y1, cr[0].stop + oy), _p, True))
                 continue
@@ -5817,7 +6742,7 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
         if sc != 1.0:
             ink2 = cv2.resize(ink2, (a2.shape[1], a2.shape[0]), interpolation=cv2.INTER_AREA)
         o = out[w_]
-        zz = (max3(np.abs(c - o.astype(np.int16))) > 0) & ~mine[w_]      # what an earlier pass had put here
+        zz = (max3(np.abs(c - o.astype(np.int16))) > 0) & ~mine[w_]  # what an earlier pass had put here
         for q in hits:
             if q[0] == "bubble" and q[1] >= 0.4 and not _in_box((X0, Y0, X1 - X0, Y1 - Y0), [q], 0.6):
                 zz[max(0, q[3] - oy):max(0, q[3] + q[5] - oy), max(0, q[2] - ox):max(0, q[2] + q[4] - ox)] = False
@@ -5830,7 +6755,7 @@ def dark_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, text_lay
         d = (slice(py, py + a2.shape[0]), slice(px_, px_ + a2.shape[1]))
         al = np.clip(cv2.GaussianBlur(np.pad(a2, 2), (3, 3), 0)[2:-2, 2:-2], 0, 1)[..., None]
         src9 = np.repeat(ink2[..., None].astype(np.float32), 3, axis=2)
-        if plain:                                                  # plain white letters: the hole of an O shows the panel, not black
+        if plain:  # plain white letters: the hole of an O shows the panel, not black
             k9 = np.clip((src9 - 40.0) / 170.0, 0, 1)
             src9 = np.maximum(src9, col[None, None, :].astype(np.float32) * (1 - k9) + 255.0 * k9)
         o[d] = (o[d].astype(np.float32) * (1 - al) + src9 * al).astype(np.uint8)
@@ -5854,20 +6779,20 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         if q[0] != "text" or q[1] < 0.25 or q[4] < 20 or q[5] < 14 or _in_box(q[2:6], hits, 0.6):
             continue
         if any(t[0] == "sfx" and t[1] > q[1] - 0.1 and max(0, min(q[2] + q[4], t[2] + t[4]) - max(q[2], t[2])) * max(0, min(q[3] + q[5], t[3] + t[5]) - max(q[3], t[3])) > 0.5 * min(q[4] * q[5], t[4] * t[5]) for t in hits):
-            continue                                              # a sound effect stays as it is
+            continue  # a sound effect stays as it is
         x0, y0, x1, y1 = max(0, q[2]), max(0, q[3]), min(W, q[2] + q[4]), min(H, q[3] + q[5])
         z = (slice(max(0, y0 - 12), y1 + 12), slice(max(0, x0 - 12), x1 + 12))
         m = np.ones((z[0].stop - z[0].start, z[1].stop - z[1].start), bool)
         m = m[:c[z].shape[0], :c[z].shape[1]]
         m[y0 - z[0].start:y1 - z[0].start, x0 - z[1].start:x1 - z[1].start] = False
         if float(mean_((min3(c[z]) >= 225))) < 0.45 or not m.any() or float(mean_((min3(c[z]) >= 225)[m])) < 0.7 and not (float(mean_((min3(c[z]) >= 225)[m])) >= 0.5 and any(q[2] - 12 <= b[2] and q[2] + q[4] + 12 >= b[0] and -10 <= y0 - b[3] <= 40 for b in boxes)) \
-                and not (y1 - y0 <= 0.03 * H and x1 - x0 > 5 * (y1 - y0) and min(float(mean_((min3(c[max(0, v_ - 3):v_ + 1, x0:x1]) >= 225))) for v_ in (max(0, y0 - 1), min(H - 1, y1 + 3))) >= 0.7):      # (a line in the gutter between two pictures)      # (the underline of the line above is no drawing)
+                and not (y1 - y0 <= 0.03 * H and x1 - x0 > 5 * (y1 - y0) and min(float(mean_((min3(c[max(0, v_ - 3):v_ + 1, x0:x1]) >= 225))) for v_ in (max(0, y0 - 1), min(H - 1, y1 + 3))) >= 0.7):  # (a line in the gutter between two pictures)      # (the underline of the line above is no drawing)
             close9.append((x0, y0, x1, y1))
             continue
         boxes.append([x0, y0, x1, y1, min(x1 - x0, y1 - y0), [(x0, y0, x1, y1, min(x1 - x0, y1 - y0))], False])
     close9 += [(max(0, q[2]), max(0, q[3]), min(W, q[2] + q[4]), min(H, q[3] + q[5])) for q in hits or [] if q[0] == "text" and 0.14 <= q[1] < 0.25 and q[4] >= 20 and q[5] >= 14 and not _in_box(q[2:6], hits, 0.6)]
     more9 = True
-    while more9:                                                   # lines set so tight that there is little white round them: they belong to the lines of the same column above or below
+    while more9:  # lines set so tight that there is little white round them: they belong to the lines of the same column above or below
         more9 = False
         for q in list(close9):
             hq = q[3] - q[1]
@@ -5878,30 +6803,30 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
                 more9 = True
     if not boxes:
         return []
-    inkc, inke = min3(c) < 200, ge < 190
+    inkc, inke = min3(C_in) < 200, ge < 190
     nc, lc, sc, _ = components_(inkc.astype(np.uint8), connectivity=8)
     ne, le, se, _ = components_(inke.astype(np.uint8), connectivity=8)
     dc, de = dilate_(inkc.astype(np.uint8), np.ones((7, 7), np.uint8)), dilate_(inke.astype(np.uint8), np.ones((7, 7), np.uint8))
-    samec = np.bincount(lc.ravel(), weights=de.ravel(), minlength=nc) / np.maximum(1, sc[:, 4])      # how much of a mark the other page has at the same spot
+    samec = np.bincount(lc.ravel(), weights=de.ravel(), minlength=nc) / np.maximum(1, sc[:, 4])  # how much of a mark the other page has at the same spot
     samee = np.bincount(le.ravel(), weights=dc.ravel(), minlength=ne) / np.maximum(1, se[:, 4])
     hit = np.zeros((H, W), np.uint8)
     for b in boxes:
         hit[max(0, b[1] - 10):b[3] + 10, max(0, b[0] - 10):b[2] + 10] = 1
     inhit = np.bincount(lc.ravel(), weights=hit.ravel(), minlength=nc) / np.maximum(1, sc[:, 4])
     inhite = np.bincount(le.ravel(), weights=hit.ravel(), minlength=ne) / np.maximum(1, se[:, 4])
-    far_ = lambda st, i: max(st[i, 2], st[i, 3]) > 0.1 * H and (inhit if st is sc else inhite)[i] < 0.05      # the panel frames and what hangs on them: only a corner of it comes near
-    word = lambda st, i: st[i, 3] <= 0.045 * H and st[i, 2] <= 0.07 * H or st[i, 3] <= 9 and st[i, 2] <= 0.6 * W and st[i, 3] < 0.2 * st[i, 2]      # a letter, or an underline (with what touches it)
+    far_ = lambda st, i: max(st[i, 2], st[i, 3]) > 0.1 * H and (inhit if st is sc else inhite)[i] < 0.05  # the panel frames and what hangs on them: only a corner of it comes near
+    word = lambda st, i: st[i, 3] <= 0.045 * H and st[i, 2] <= 0.07 * H or st[i, 3] <= 9 and st[i, 2] <= 0.6 * W and st[i, 3] < 0.2 * st[i, 2]  # a letter, or an underline (with what touches it)
     lined = lambda st, i: st[i, 3] <= 0.045 * H and st[i, 2] <= 0.7 * W
-    def twin(i, st):                                               # an ornament: the other page has a mark of the same size close by (a page can lie a little askew on the scanner)
+    def twin(i, st):  # an ornament: the other page has a mark of the same size close by (a page can lie a little askew on the scanner)
         ot = se if st is sc else sc
         q = st[i]
-        big9 = max(q[2], q[3]) > 0.1 * H                           # (a big one leans further when the page is askew)
+        big9 = max(q[2], q[3]) > 0.1 * H  # (a big one leans further when the page is askew)
         d = (np.abs(ot[:, 0] + ot[:, 2] / 2.0 - q[0] - q[2] / 2.0) <= 0.02 * H) & (np.abs(ot[:, 1] + ot[:, 3] / 2.0 - q[1] - q[3] / 2.0) <= 0.02 * H) \
             & (np.abs(ot[:, 2] - q[2]) <= (0.3 if big9 else 0.12) * q[2] + 3) & (np.abs(ot[:, 3] - q[3]) <= 0.12 * q[3] + 3) & (np.abs(ot[:, 4] - q[4]) <= 0.4 * q[4])
         d[0] = False
         if d.any() or not big9:
             return bool(d.any())
-        cx_, cy_ = ot[:, 0] + ot[:, 2] / 2.0, ot[:, 1] + ot[:, 3] / 2.0      # in one piece here, in two or three there
+        cx_, cy_ = ot[:, 0] + ot[:, 2] / 2.0, ot[:, 1] + ot[:, 3] / 2.0  # in one piece here, in two or three there
         e9 = 0.02 * H
         p9 = (ot[:, 4] > 0.15 * q[4]) & (ot[:, 3] > 0.3 * q[3]) & (ot[:, 0] >= q[0] - e9) & (ot[:, 1] >= q[1] - e9) & (ot[:, 0] + ot[:, 2] <= q[0] + q[2] + e9) & (ot[:, 1] + ot[:, 3] <= q[1] + q[3] + e9)
         p9[0] = False
@@ -5909,7 +6834,7 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
             u9 = (ot[p9, 0].min(), ot[p9, 1].min(), (ot[p9, 0] + ot[p9, 2]).max(), (ot[p9, 1] + ot[p9, 3]).max())
             if abs(u9[2] - u9[0] - q[2]) <= 0.3 * q[2] + 3 and abs(u9[3] - u9[1] - q[3]) <= 0.15 * q[3] + 3 and abs(int(sum_(ot[p9, 4])) - q[4]) <= 0.4 * q[4]:
                 return True
-        P9 = (st[:, 0] >= 0) & (np.abs(st[:, 1] + st[:, 3] / 2.0 - q[1] - q[3] / 2.0) <= 0.12 * H) & (np.abs(st[:, 0] + st[:, 2] / 2.0 - q[0] - q[2] / 2.0) <= 0.05 * H) & (st[:, 4] > 0.3 * q[4]) & (st[:, 3] > 0.3 * q[3])      # (and the other way round)
+        P9 = (st[:, 0] >= 0) & (np.abs(st[:, 1] + st[:, 3] / 2.0 - q[1] - q[3] / 2.0) <= 0.12 * H) & (np.abs(st[:, 0] + st[:, 2] / 2.0 - q[0] - q[2] / 2.0) <= 0.05 * H) & (st[:, 4] > 0.3 * q[4]) & (st[:, 3] > 0.3 * q[3])  # (and the other way round)
         P9[0] = False
         if 2 <= int(sum_(P9)) <= 4:
             u9 = (st[P9, 0].min(), st[P9, 1].min(), (st[P9, 0] + st[P9, 2]).max(), (st[P9, 1] + st[P9, 3]).max())
@@ -5925,14 +6850,14 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         return orn[k]
     acc = set()
     said = [q for q in hits if q[0] == "text" and q[1] >= 0.6]
-    pics = [tuple(int(v) for v in st_[i, :4]) for st_ in (sc, se) for i in range(1, len(st_)) if st_[i, 2] > 0.1 * H and st_[i, 3] > 0.1 * H]      # pictures with a frame of their own
+    pics = [tuple(int(v) for v in st_[i, :4]) for st_ in (sc, se) for i in range(1, len(st_)) if st_[i, 2] > 0.1 * H and st_[i, 3] > 0.1 * H]  # pictures with a frame of their own
     def grow(b):
-        walls = [q for q in pics if not (q[0] <= (b[0] + b[2]) / 2 <= q[0] + q[2] and q[1] <= (b[1] + b[3]) / 2 <= q[1] + q[3])]      # what is drawn in a picture next to the text is not text
+        walls = [q for q in pics if not (q[0] <= (b[0] + b[2]) / 2 <= q[0] + q[2] and q[1] <= (b[1] + b[3]) / 2 <= q[1] + q[3])]  # what is drawn in a picture next to the text is not text
         for _ in range(16):
             n = list(b)
             for lab, st, sm in ((lc, sc, samec), (le, se, samee)):
                 hs_ = [int(st[i, 3]) for i in np.unique(lab[b[1]:b[3], b[0]:b[2]]) if i and 14 <= st[i, 3] <= 0.08 * H and st[i, 2] < 4 * st[i, 3]]
-                pd_ = min(45, int((0.45 if st is sc else 0.6) * np.percentile(hs_, 75))) if hs_ else 6      # the next letter of the line
+                pd_ = min(45, int((0.45 if st is sc else 0.6) * np.percentile(hs_, 75))) if hs_ else 6  # the next letter of the line
                 inn_ = set(np.unique(lab[b[1]:b[3], b[0]:b[2]]).tolist())
                 for i in np.unique(lab[b[1]:b[3], max(0, b[0] - pd_):b[2] + pd_]):
                     if i == 0 or st[i, 4] < 3:
@@ -5945,37 +6870,37 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
                         acc.add((int(i), st is sc))
                     if ornament(i, st) and not (st is sc and inhit[i] > 0.35) or far_(st, i):
                         continue
-                    if not ((int(i), st is sc) in acc or word(st, i) or lined(st, i) or st[i, 3] <= 0.08 * H and st[i, 2] <= 0.3 * W and sm[i] < 0.75 and (st is se or inhit[i] >= 0.35)):      # (big letters of a heading)
+                    if not ((int(i), st is sc) in acc or word(st, i) or lined(st, i) or st[i, 3] <= 0.08 * H and st[i, 2] <= 0.3 * W and sm[i] < 0.75 and (st is se or inhit[i] >= 0.35)):  # (big letters of a heading)
                         if st[i, 4] > 0 and sm[i] >= 0.75:
-                            continue                               # drawing that both pages have
+                            continue  # drawing that both pages have
                         return None, (int(i), st[i].tolist())
                     if sm[i] >= 0.9 and max(st[i, 2], st[i, 3]) > 0.045 * H:
                         continue
                     n = [min(n[0], int(st[i, 0]) - 2), min(n[1], int(st[i, 1]) - 2), max(n[2], int(st[i, 0] + st[i, 2]) + 2), max(n[3], int(st[i, 1] + st[i, 3]) + 2)]
                 if hs_ and np.percentile(hs_, 92) <= 0.022 * H and (b[2] - b[0] > 4 * (b[3] - b[1]) / 3 and b[2] - b[0] > 0.35 * W
-                                                                    or st is se and b[2] - b[0] > 0.2 * W and b[3] - b[1] > 6 * np.percentile(hs_, 60)):      # the next line of a block of long lines
+                                                                    or st is se and b[2] - b[0] > 0.2 * W and b[3] - b[1] > 6 * np.percentile(hs_, 60)):  # the next line of a block of long lines
                     h7_ = float(np.percentile(hs_, 60))
-                    other_ = [q[2:6] for q in said if max(0, min(b[2], q[2] + q[4]) - max(b[0], q[2])) * max(0, min(b[3], q[3] + q[5]) - max(b[1], q[3])) < 0.2 * q[4] * q[5]]      # words the finder is sure of that belong to some other place
+                    other_ = [q[2:6] for q in said if max(0, min(b[2], q[2] + q[4]) - max(b[0], q[2])) * max(0, min(b[3], q[3] + q[5]) - max(b[1], q[3])) < 0.2 * q[4] * q[5]]  # words the finder is sure of that belong to some other place
                     for i in np.unique(lab[max(0, b[1] - int(0.9 * h7_)):min(H, b[3] + int((1.9 if st is sc else 1.5 if b[2] - b[0] > 0.5 * W else 0.9) * h7_)), b[0]:b[2]]):
                         if i and any(q[0] <= st[i, 0] + st[i, 2] / 2 <= q[0] + q[2] and q[1] <= st[i, 1] + st[i, 3] / 2 <= q[1] + q[3] and _in_box(q, hits, 0.6) for q in other_):
                             continue
                         if i and i not in inn_ and st[i, 4] >= 12 and (st[i, 1] + st[i, 3] / 2 > b[1] or (inhit if st is sc else inhite)[i] >= 0.5) and (word(st, i) or lined(st, i)) and st[i, 3] <= 1.6 * h7_ and sm[i] < 0.75 and st[i, 0] >= b[0] - 12 and st[i, 0] + st[i, 2] <= b[2] + 12 and not ornament(i, st):
                             n = [min(n[0], int(st[i, 0]) - 2), min(n[1], int(st[i, 1]) - 2), max(n[2], int(st[i, 0] + st[i, 2]) + 2), max(n[3], int(st[i, 1] + st[i, 3]) + 2)]
                             acc.add((int(i), st is sc))
-                if st is se and hs_:                               # dots on a line of their own under the last word
+                if st is se and hs_:  # dots on a line of their own under the last word
                     h7_ = float(np.percentile(hs_, 60))
                     for i in np.unique(lab[b[3]:min(H, b[3] + int(1.1 * h7_)), b[0]:b[2]]):
                         if i and i not in inn_ and st[i, 4] >= 4 and h7_ <= 0.022 * H and max(st[i, 2], st[i, 3]) <= 0.3 * h7_ and max(st[i, 2], st[i, 3]) <= 1.6 * min(st[i, 2], st[i, 3]) + 1 and st[i, 0] >= b[0] and st[i, 0] + st[i, 2] <= b[2] and sm[i] < 0.75:
                             n[3] = max(n[3], int(st[i, 1] + st[i, 3]) + 2)
                             acc.add((int(i), False))
-                if st is sc and hs_:                               # the small readings above the characters
+                if st is sc and hs_:  # the small readings above the characters
                     h7_ = float(np.percentile(hs_, 75))
                     for i in np.unique(lab[max(0, b[1] - int(0.4 * h7_)):b[1], b[0]:b[2]]):
                         if i and st[i, 4] >= 3 and st[i, 3] <= 0.4 * h7_ and st[i, 2] <= 0.6 * h7_ and st[i, 1] >= b[1] - 0.45 * h7_ and sm[i] < 0.75:
                             n[1] = min(n[1], int(st[i, 1]) - 2)
                             acc.add((int(i), True))
             n = [max(0, n[0]), max(0, n[1]), min(W, n[2]), min(H, n[3])]
-            for k_, z_ in ((1, (max(0, n[1] - 2), b[1])), (3, (b[3], min(H, n[3] + 2)))):      # a frame is a wall: the text does not go on behind it
+            for k_, z_ in ((1, (max(0, n[1] - 2), b[1])), (3, (b[3], min(H, n[3] + 2)))):  # a frame is a wall: the text does not go on behind it
                 if z_[1] > z_[0] and any(sc[i, 2] > 0.85 * (b[2] - b[0]) and (max(b[1] - sc[i, 1], sc[i, 1] + sc[i, 3] - b[3]) > 60 or sc[i, 0] < b[0] - 14 and sc[i, 0] + sc[i, 2] > b[2] + 14) for i in np.unique(lc[z_[0]:z_[1], b[0]:b[2]]) if i) and float((inkc[z_[0]:z_[1], b[0]:b[2]].mean(axis=1) > 0.85).any()) and float((inke[max(0, z_[0] - 12):z_[1] + 12, b[0]:b[2]].mean(axis=1) > 0.6).any()):
                     n[k_] = b[k_]
             if n == b:
@@ -5984,10 +6909,10 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         return b, None
     done, todo = [], boxes
     again = True
-    while again:                                                   # lines of one block belong together, and blocks that run into each other too
+    while again:  # lines of one block belong together, and blocks that run into each other too
         again, res = False, []
         for b in todo:
-            for q in ([] if b[6] else [q for q in res if not q[6]]):      # (lines of about the same size of type, one missing line between them at most)
+            for q in ([] if b[6] else [q for q in res if not q[6]]):  # (lines of about the same size of type, one missing line between them at most)
                 if min(b[2], q[2]) - max(b[0], q[0]) > -14 and min(b[3], q[3]) - max(b[1], q[1]) > (-min(110, 2.4 * min(b[4], q[4])) if max(b[4], q[4]) <= 1.7 * min(b[4], q[4]) and min(b[2], q[2]) - max(b[0], q[0]) > 0.5 * min(b[2] - b[0], q[2] - q[0]) else 0):
                     q[:] = [min(b[0], q[0]), min(b[1], q[1]), max(b[2], q[2]), max(b[3], q[3]), min(b[4], q[4]), q[5] + b[5], q[6] or b[6]]
                     again = True
@@ -6001,7 +6926,7 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
                 if g is None:
                     if log:
                         say("PAPER art", "", b[:5], len(b[5]), why)
-                    if len(b[5]) > 1:                              # too much taken together: every line by itself
+                    if len(b[5]) > 1:  # too much taken together: every line by itself
                         for q in b[5]:
                             g, _ = grow(list(q[:4]))
                             if g is not None and not any(min(g[2], t[2]) > max(g[0], t[0]) and min(g[3], t[3]) > max(g[1], t[1]) for t in nxt if t[6]):
@@ -6020,7 +6945,7 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         """Marks standing in a box."""
         return [int(i) for i in np.unique(lab[max(0, z[1]):max(0, z[3]), max(0, z[0]):max(0, z[2])]) if i and st[i, 4] >= 4]
     k9 = 0
-    while k9 < len(todo):                                          # two parts of one list with lines between them that the finder passed over
+    while k9 < len(todo):  # two parts of one list with lines between them that the finder passed over
         b = todo[k9]
         for q in todo[k9 + 1:]:
             t_, u_ = (b, q) if b[1] <= q[1] else (q, b)
@@ -6036,7 +6961,7 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
                 k9 -= 1
                 break
         k9 += 1
-    for b in todo:                                                 # a line of this page's text right above or below that the finder was not sure of
+    for b in todo:  # a line of this page's text right above or below that the finder was not sure of
         for _ in range(6):
             q = next((t for t in hits if t[0] == "text" and t[1] >= 0.12 and abs(t[2] - b[0]) <= 0.02 * W and t[2] + t[4] <= b[2] + 0.25 * (b[2] - b[0]) and 0.6 * b[4] <= t[5] <= 1.6 * b[4]
                       and (-6 <= b[1] - t[3] - t[5] <= 0.7 * b[4] or -6 <= t[3] - b[3] <= 0.7 * b[4])), None)
@@ -6053,13 +6978,13 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
             if log:
                 say("PAPER old line+", "", b[:4], "->", g)
             b[:4] = g
-    for b in todo:                                                 # the underline of the last old line
+    for b in todo:  # the underline of the last old line
         for i in inks(lc, sc, (b[0], b[3], b[2], b[3] + int(0.6 * b[4]))):
             x_, y_, w_, h_ = (int(v) for v in sc[i, :4])
             if h_ <= 9 and w_ > 8 * h_ and b[0] - 12 <= x_ and x_ + w_ <= b[2] + 60 and y_ >= b[3] - 2 and np.any(np.isin(lc[max(0, y_ - int(1.2 * b[4])):y_, x_:x_ + w_], [j for j in inks(lc, sc, (x_, y_ - int(1.2 * b[4]), x_ + w_, y_ - 1)) if word(sc, j) and sc[j, 3] > 12])):
                 acc.add((int(i), True))
                 b[2], b[3] = max(b[2], x_ + w_ + 2), y_ + h_ + 2
-    for b in todo:                                                 # the English has a line more above or below, where this page has nothing but paper
+    for b in todo:  # the English has a line more above or below, where this page has nothing but paper
         for _ in range(12):
             ids = [i for i in inks(le, se, b) if 10 <= se[i, 3] <= 0.045 * H and not ornament(i, se)]
             if len(ids) < 3:
@@ -6072,7 +6997,7 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
                 if len(n_) < 3:
                     continue
                 go = True
-                while go:                                          # the line to its end, on both sides
+                while go:  # the line to its end, on both sides
                     go = False
                     z2 = (min(int(se[i, 0]) for i in n_) - int(0.7 * he_), min(int(se[i, 1]) for i in n_), max(int(se[i, 0] + se[i, 2]) for i in n_) + int(0.7 * he_), max(int(se[i, 1] + se[i, 3]) for i in n_))
                     for i in inks(le, se, z2):
@@ -6082,7 +7007,7 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
                 if g[2] - g[0] > 1.4 * (b[2] - b[0]) + 2 * he_ or g[1] < 0 or g[3] > H or any(q is not b and min(g[2], q[2]) > max(g[0], q[0]) and min(g[3], q[3]) > max(g[1], q[1]) for q in todo):
                     continue
                 in_ = set(inks(lc, sc, b))
-                ul9 = [i for i in inks(lc, sc, g) if i not in in_ and not up and sc[i, 3] <= 9 and sc[i, 2] > 5 * sc[i, 3] and sc[i, 1] <= b[3] + 0.6 * he_]      # the underline of the last old line
+                ul9 = [i for i in inks(lc, sc, g) if i not in in_ and not up and sc[i, 3] <= 9 and sc[i, 2] > 5 * sc[i, 3] and sc[i, 1] <= b[3] + 0.6 * he_]  # the underline of the last old line
                 if any(i not in in_ and i not in ul9 and not ornament(i, sc) and not far_(sc, i) for i in inks(lc, sc, g)):
                     continue
                 for i in ul9:
@@ -6099,21 +7024,21 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         E = [int(i) for i in np.unique(le[sl]) if i and se[i, 4] >= 3]
         bw_ = [i for i in J if inhit[i] >= 0.5 and (word(sc, i) or lined(sc, i))]
         lo_, hi_ = (min(int(sc[i, 0]) for i in bw_), max(int(sc[i, 0] + sc[i, 2]) for i in bw_)) if bw_ else (0, 0)
-        def both_(i):                                              # is what the English page has there the same mark, or letters that happen to lie on it?
+        def both_(i):  # is what the English page has there the same mark, or letters that happen to lie on it?
             q = le[sl][lc[sl] == i]
             q = q[q > 0]
             return not len(q) or float(np.mean(samee[q])) >= 0.75
         inb_ = lambda i: (int(i), True) in acc or (word(sc, i) or lined(sc, i)) and lo_ - 20 <= sc[i, 0] and sc[i, 0] + sc[i, 2] <= hi_ + 20 or (samec[i] < 0.6 or not both_(i)) and sc[i, 3] <= 0.08 * H and sc[i, 2] <= 0.12 * W
-        Jd = [i for i in J if samec[i] >= 0.9 and both_(i) and not inb_(i) and (inhit[i] < 0.5 or not (word(sc, i) or lined(sc, i))) or inhit[i] <= 0.35 and (int(i), True) not in acc and ornament(i, sc) or far_(sc, i)]      # drawing
+        Jd = [i for i in J if samec[i] >= 0.9 and both_(i) and not inb_(i) and (inhit[i] < 0.5 or not (word(sc, i) or lined(sc, i))) or inhit[i] <= 0.35 and (int(i), True) not in acc and ornament(i, sc) or far_(sc, i)]  # drawing
         jt9 = np.isin(lc[sl], [i for i in J if i not in set(Jd) and word(sc, i)])
-        def under9(i):                                             # the line under a line of the old text belongs to it, also where the finder's box ends above it
+        def under9(i):  # the line under a line of the old text belongs to it, also where the finder's box ends above it
             a_, b_, w_, h_ = (int(v) for v in sc[i, :4])
             if not (word(sc, i) and w_ > 5 * h_):
                 return False
             z_ = jt9[max(0, b_ - y0 - 40):max(0, b_ - y0), max(0, a_ - x0):max(0, a_ + w_ - x0)]
             return bool(z_.size) and float(mean_(z_.any(axis=0))) > 0.5
         Jd = [i for i in Jd if not under9(i)]
-        wl9 = [q for q in pics if not any(q[0] <= (m_[0] + m_[2]) / 2 <= q[0] + q[2] and q[1] <= (m_[1] + m_[3]) / 2 <= q[1] + q[3] for m_ in _mb)]      # a picture beside the text: what is in it is drawing
+        wl9 = [q for q in pics if not any(q[0] <= (m_[0] + m_[2]) / 2 <= q[0] + q[2] and q[1] <= (m_[1] + m_[3]) / 2 <= q[1] + q[3] for m_ in _mb)]  # a picture beside the text: what is in it is drawing
         inp9 = lambda st, i: any(q[0] <= st[i, 0] + st[i, 2] / 2 <= q[0] + q[2] and q[1] <= st[i, 1] + st[i, 3] / 2 <= q[1] + q[3] for q in wl9)
         Jd += [i for i in J if i not in set(Jd) and inp9(sc, i) and inhit[i] < 0.5]
         E = [i for i in E if not inp9(se, i) or inhite[i] >= 0.5]
@@ -6122,7 +7047,7 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         wj9 = dilate_(np.isin(lc[sl], J).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
         E = [i for i in E if not (ornament(i, se) and float(mean_(wj9[le[sl] == i])) < 0.6) and not far_(se, i) and not (samee[i] >= 0.9 and float(mean_(dm[le[sl] == i])) > 0.7)]
         nl = sum(1 for i in E if se[i, 3] >= 12 and se[i, 4] >= 30)
-        stray = sum(int(sc[i, 4]) for i in J if inhit[i] < 0.5 and not inb_(i))      # (a line of the block that the finder passed over is text all the same)
+        stray = sum(int(sc[i, 4]) for i in J if inhit[i] < 0.5 and not inb_(i))  # (a line of the block that the finder passed over is text all the same)
         ja = sum(int(sc[i, 4]) for i in J)
         jm, em = np.isin(lc[sl], J), np.isin(le[sl], E)
         if log:
@@ -6130,25 +7055,25 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         if nl < 3 or ja < 150 or stray > 0.06 * ja + 20 or (y1 - y0) * (x1 - x0) > 0.35 * H * W:
             continue
         if float(mean_((max3(np.abs(c[sl] - out[sl].astype(np.int16))) > 30)[jm])) > 0.6 and float(sum_(text_layer[sl])) >= 0.93 * float(sum_((alpha[sl] * em))):
-            continue                                              # done already
+            continue  # done already
         if float(mean_((dilate_(em.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)[jm])) > 0.85 and float(mean_((dilate_(jm.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)[em])) > 0.85:
-            continue                                              # the same marks on both pages
+            continue  # the same marks on both pages
         px = c[sl][jm & (min3(c[sl]) < 140)]
         if len(px) < 60:
             continue
-        cutj = False                                               # a column or line of the Japanese that runs on beyond the block: half of it is no good
+        cutj = False  # a column or line of the Japanese that runs on beyond the block: half of it is no good
         for t in hits:
             if t[0] in ("text", "sfx") and t[1] >= 0.25 and t[4] >= 14 and t[5] >= 14:
                 if any(q[0] <= t[2] + t[4] / 2 <= q[0] + q[2] and q[1] <= t[3] + t[5] / 2 <= q[1] + q[3] for q in wl9):
-                    continue                                      # words in the picture beside it
+                    continue  # words in the picture beside it
                 ov = max(0, min(x1, t[2] + t[4]) - max(x0, t[2])) * max(0, min(y1, t[3] + t[5]) - max(y0, t[3])) / float(t[4] * t[5])
                 if 0.12 < ov < 0.94 and not any(q[0] in ("text", "sfx") and q[1] > t[1] and q[2] >= x0 - 8 and q[3] >= y0 - 8 and q[2] + q[4] <= x1 + 8 and q[3] + q[5] <= y1 + 8 and max(0, min(q[2] + q[4], t[2] + t[4]) - max(q[2], t[2])) * max(0, min(q[3] + q[5], t[3] + t[5]) - max(q[3], t[3])) > 0.6 * t[4] * t[5] for q in hits):
                     z9 = (slice(max(0, t[3]), t[3] + t[5]), slice(max(0, t[2]), t[2] + t[4]))
                     o9 = [int(i) for i in np.unique(lc[z9]) if i and i not in J and i not in Jd and word(sc, i) and sc[i, 4] >= 20 and samec[i] < 0.75]
                     cutj |= bool(o9)
-        for t in close9:                                           # a line of the same text right below or above that was not taken along
+        for t in close9:  # a line of the same text right below or above that was not taken along
             if any((q[0] != x0 or q[1] != y0) and q[0] - 6 <= (t[0] + t[2]) / 2 <= q[2] + 6 and q[1] - 6 <= (t[1] + t[3]) / 2 <= q[3] + 6 for q in todo):
-                continue                                          # it is part of another block
+                continue  # it is part of another block
             if t[3] - t[1] <= 0.035 * H and min(x1, t[2]) - max(x0, t[0]) > 0.6 * (t[2] - t[0]) and 0 <= max((t[1] + t[3]) / 2 - y1, y0 - (t[1] + t[3]) / 2) <= 1.3 * (t[3] - t[1]):
                 r9 = [i for i in np.unique(lc[t[1]:t[3], t[0]:t[2]]) if i and i not in J and i not in Jd and word(sc, i) and sc[i, 4] >= 20]
                 d9 = [i for i in r9 if samec[i] < 0.95]
@@ -6158,34 +7083,34 @@ def paper_blocks(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha:
         o9 = [int(i) for i in np.unique(le[e9]) if i and i not in E and not inp9(se, i) and 0.6 * he_ <= se[i, 3] <= 1.5 * he_ and se[i, 2] <= 2.2 * he_ and se[i, 4] >= 0.12 * he_ * he_ and samee[i] < 0.6 and not ornament(i, se)
               and not any(q[0] - 10 <= se[i, 0] + se[i, 2] / 2 <= q[2] + 10 and q[1] - 10 <= se[i, 1] + se[i, 3] / 2 <= q[3] + 10 for q in todo if q[0] != x0 or q[1] != y0)
               and not _in_box((int(se[i, 0]), int(se[i, 1]), int(se[i, 2]), int(se[i, 3])), hits, 0.7, 0.4)]
-        if cutj or len(o9) >= 3:                                   # ... nor of the English
+        if cutj or len(o9) >= 3:  # ... nor of the English
             if log:
                 say("PAPER cut", "", (x0, y0, x1 - x0, y1 - y0), cutj, len(o9))
             continue
-        ink = np.median(px[px.sum(axis=1) <= np.percentile(px.sum(axis=1), 35)], axis=0)      # (thin strokes are paler than their ink)
+        ink = np.median(px[px.sum(axis=1) <= np.percentile(px.sum(axis=1), 35)], axis=0)  # (thin strokes are paler than their ink)
         if ink.max() - ink.min() < 18 and ink.max() < 110:
             ink = np.zeros(3)
         if log:
             say("PAPER ink", ink.tolist())
         pap9 = np.median(c[sl][min3(c[sl]) >= 225], axis=0)
         lets9 = dilate_((jm | em).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-        lets9 |= dilate_(np.isin(lc[sl], [i for i in Jd if ornament(i, sc) or word(sc, i) and sc[i, 2] > 5 * sc[i, 3]]).astype(np.uint8), np.ones((11, 11), np.uint8)) > 0      # (an ornament beside the text is no ground)
+        lets9 |= dilate_(np.isin(lc[sl], [i for i in Jd if ornament(i, sc) or word(sc, i) and sc[i, 2] > 5 * sc[i, 3]]).astype(np.uint8), np.ones((11, 11), np.uint8)) > 0  # (an ornament beside the text is no ground)
         gr9 = []
-        for q9 in (jm, em):                                        # plain paper all round the old letters and the new ones, or it is text on a drawing
+        for q9 in (jm, em):  # plain paper all round the old letters and the new ones, or it is text on a drawing
             rg9 = (dilate_(q9.astype(np.uint8), np.ones((17, 17), np.uint8)) > 0) & ~lets9
-            gr9.append(float(mean_(((max3(np.abs(c[sl] - pap9)) <= 22) if q9 is jm else (min3(c[sl]) >= 175))[rg9])) if rg9.any() else 1.0)      # (the new letters may stand on a soft tint)
+            gr9.append(float(mean_(((max3(np.abs(c[sl] - pap9)) <= 22) if q9 is jm else (min3(c[sl]) >= 175))[rg9])) if rg9.any() else 1.0)  # (the new letters may stand on a soft tint)
         if log:
             say("PAPER ground", "", (x0, y0, x1 - x0, y1 - y0), [round(v9, 3) for v9 in gr9])
         if gr9[0] < (0.97 if y1 - y0 <= 0.025 * H else 0.98) or gr9[1] < 0.95:
             continue
         bad9 = em & (min3(c[sl]) < 200) & ~(dilate_(jm.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0)
-        if float(sum_(bad9)) > 0.05 * float(sum_(em)) or float(sum_((em & np.isin(lc[sl], Jd)))) > 0.02 * float(sum_(em)):             # the English runs into the drawing here
+        if float(sum_(bad9)) > 0.05 * float(sum_(em)) or float(sum_((em & np.isin(lc[sl], Jd)))) > 0.02 * float(sum_(em)):  # the English runs into the drawing here
             if log:
                 say("PAPER over art", "", (x0, y0, x1 - x0, y1 - y0))
             continue
         o = out[sl]
         ch = max3(np.abs(c[sl] - o.astype(np.int16))) > 0
-        for q in wl9:                                              # (what was done in the picture beside it stays)
+        for q in wl9:  # (what was done in the picture beside it stays)
             if (q[2] * q[3]) < 0.2 * H * W:
                 ch[max(0, q[1] - y0):max(0, q[1] + q[3] - y0), max(0, q[0] - x0):max(0, q[0] + q[2] - x0)] &= jm[max(0, q[1] - y0):max(0, q[1] + q[3] - y0), max(0, q[0] - x0):max(0, q[0] + q[2] - x0)]
         o[ch] = C_in[sl][ch]
@@ -6220,7 +7145,7 @@ def pale_panels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: 
         col = np.median(z[(k[:, 0] * 1024 + k[:, 1] * 32 + k[:, 2]) == ky[int(kn.argmax())]], axis=0)
         if col.min() < 150 or kn.max() < 0.3 * len(z):
             continue
-        kc_ = tuple(float(v) for v in col)                         # (several boxes of words often stand on the same paper colour)
+        kc_ = tuple(float(v) for v in col)  # (several boxes of words often stand on the same paper colour)
         if kc_ not in seen_:
             flat = near_colour(C_in, col, 14)
             if len(seen_) > 3:
@@ -6235,7 +7160,7 @@ def pale_panels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: 
         m = np.pad((lf[py:py + ph, px:px + pw] == i).astype(np.uint8), 1)
         cn, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
         F = cv2.drawContours(np.zeros_like(m), cn, -1, 1, -1)[1:-1, 1:-1]
-        if float(mean_(F)) < 0.9:                                  # not a plain box
+        if float(mean_(F)) < 0.9:  # not a plain box
             continue
         I = erode_(np.pad(F, 1), np.ones((9, 9), np.uint8))[1:-1, 1:-1] > 0
         sl = (slice(py, py + ph), slice(px, px + pw))
@@ -6244,12 +7169,12 @@ def pale_panels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: 
         for t in hits:
             if t[0] == "text" and t[1] >= 0.2:
                 tb[max(0, t[3] - 16 - py):max(0, t[3] + t[5] + 16 - py), max(0, t[2] - 16 - px):max(0, t[2] + t[4] + 16 - px)] = 1
-        if int(sum_(old)) < 300 or float(mean_(tb[old])) < 0.97:   # something else is drawn in it
+        if int(sum_(old)) < 300 or float(mean_(tb[old])) < 0.97:  # something else is drawn in it
             if log:
                 say("PANEL art", "", (px, py, pw, ph), int(sum_(old)), round(float(mean_(tb[old])), 3) if old.any() else None)
             continue
         if float(mean_((max3(cv2.absdiff(C_in[sl], out[sl])) > 30)[old])) > 0.6:
-            done.append((px, py, px + pw, py + ph))                # done already
+            done.append((px, py, px + pw, py + ph))  # done already
             continue
         g = ge[sl]
         ew = float(mean_((g[I] >= 225)))
@@ -6259,7 +7184,7 @@ def pale_panels(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: 
                 continue
             a, b, c, d = (int(v) for v in st_ink[j, :4])
             if a < px or b < py or a + c > px + pw or b + d > py + ph or c > 0.4 * pw or d > 0.4 * ph:
-                if max(c, d) < 0.05 * H:                           # a letter that runs out of the box: the boxes do not match
+                if max(c, d) < 0.05 * H:  # a letter that runs out of the box: the boxes do not match
                     bad += 1
                 continue
             let.append(int(j))
@@ -6318,7 +7243,7 @@ def pale_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: n
             continue
         nz = old & ~flat & (min3(c) < 150)
         if int(sum_(nz)) < 60 or float(mean_((max3(np.abs(c - o.astype(np.int16))) > 30)[nz])) > 0.1:
-            continue                                              # nothing there, or done already
+            continue  # nothing there, or done already
         n, lb, st, _ = components_((~flat).astype(np.uint8), connectivity=8)
         near_ = dilate_(bx, np.ones((29, 29), np.uint8)) > 0
         J = np.zeros(old.shape, bool)
@@ -6335,13 +7260,13 @@ def pale_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: n
             if log:
                 say("PALE art", "", (X0, Y0, X1 - X0, Y1 - Y0), int(sum_(J)), art)
             continue
-        nz_ = (slice(max(0, Y0 - 60), Y1 + 60), slice(max(0, X0 - 330), X1 + 330))      # English set beside the Japanese that still stands: that comes off first
+        nz_ = (slice(max(0, Y0 - 60), Y1 + 60), slice(max(0, X0 - 330), X1 + 330))  # English set beside the Japanese that still stands: that comes off first
         pz_ = (text_layer[nz_] > 0.004) | (dilate_(((max3(np.abs(C_in[nz_].astype(np.int16) - out[nz_])) > 60) & (max3(out[nz_]) < 140)).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0)
         if pz_.any():
             for t in hits:
                 if t[0] in ("text", "sfx", "bubble") and t[1] >= 0.3 and max(0, min(X1, t[2] + t[4]) - max(X0, t[2])) * max(0, min(Y1, t[3] + t[5]) - max(Y0, t[3])) < 0.3 * t[4] * t[5]:
                     pz_[max(0, t[3] - 6 - nz_[0].start):max(0, t[3] + t[5] + 6 - nz_[0].start), max(0, t[2] - 6 - nz_[1].start):max(0, t[2] + t[4] + 6 - nz_[1].start)] = False
-            _, lp_ = labels_(dilate_(pz_.astype(np.uint8), np.ones((15, 41), np.uint8)))      # whole lines, but only those that begin close by
+            _, lp_ = labels_(dilate_(pz_.astype(np.uint8), np.ones((15, 41), np.uint8)))  # whole lines, but only those that begin close by
             cl_ = np.zeros(pz_.shape, bool)
             cl_[:, max(0, X0 - 110 - nz_[1].start):X1 + 110 - nz_[1].start] = True
             iz_ = np.unique(lp_[pz_ & cl_])
@@ -6351,14 +7276,14 @@ def pale_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: n
                 out[nz_][pz_] = C_in[nz_][pz_]
                 text_layer[nz_][pz_] = 0
         let = _letters_near((X0, Y0, X1, Y1), ge, st_ink, lab_ink, 24, strict=True)
-        if not let:                                               # the English page has them a little further to the side
+        if not let:  # the English page has them a little further to the side
             let = _letters_near((max(0, X0 - 90), Y0, min(W, X1 + 90), Y1), ge, st_ink, lab_ink, 24, strict=True)
             if any(t[0] in ("text", "sfx", "bubble") and t[1] >= 0.3 and t[2] <= st_ink[i, 0] + st_ink[i, 2] / 2 <= t[2] + t[4] and t[3] <= st_ink[i, 1] + st_ink[i, 3] / 2 <= t[3] + t[5]
                    and max(0, min(X1, t[2] + t[4]) - max(X0, t[2])) * max(0, min(Y1, t[3] + t[5]) - max(Y0, t[3])) < 0.3 * t[4] * t[5] for i in let for t in hits):
                 let = []
         let = [i for i in let if not (text_layer[st_ink[i, 1]:st_ink[i, 1] + st_ink[i, 3], st_ink[i, 0]:st_ink[i, 0] + st_ink[i, 2]] > 0.3).any()]
         fit = None
-        if let:                                                   # is that all the English there? (handwriting comes out in bits)
+        if let:  # is that all the English there? (handwriting comes out in bits)
             zz_ = (slice(max(0, Y0 - 20), Y1 + 20), slice(max(0, X0 - 20), X1 + 20))
             al_, rest_ = set(let), 0
             for i in np.unique(lab_ink[zz_]):
@@ -6372,11 +7297,11 @@ def pale_words(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alpha: n
             es, al = _words_box(let, alpha, ge, st_ink, lab_ink)
             free = (flat | (dilate_(J.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)) & (max3(np.abs(c - o.astype(np.int16))) <= 4)
             room = erode_(np.pad(free.astype(np.uint8), 1), np.ones((9, 9), np.uint8))[1:-1, 1:-1]
-            for t in hits:                                        # never into another block of words
+            for t in hits:  # never into another block of words
                 if t[0] in ("text", "sfx", "bubble") and t[1] >= 0.35 and max(0, min(X1, t[2] + t[4]) - max(X0, t[2])) * max(0, min(Y1, t[3] + t[5]) - max(Y0, t[3])) < 0.3 * t[4] * t[5]:
                     room[max(0, t[3] - oy):max(0, t[3] + t[5] - oy), max(0, t[2] - ox):max(0, t[2] + t[4] - ox)] = 0
             fit = _fit_words(al, room, ((es[1].start + es[1].stop) / 2.0 - ox, (es[0].start + es[0].stop) / 2.0 - oy), scales=(1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7))
-            if fit is not None:                                   # it must land where the Japanese was
+            if fit is not None:  # it must land where the Japanese was
                 cx, cy = fit[2] + fit[0].shape[1] / 2.0 + ox, fit[1] + fit[0].shape[0] / 2.0 + oy
                 if not (X0 - 40 <= cx <= X1 + 40 and Y0 - 40 <= cy <= Y1 + 40):
                     fit = None
@@ -6412,7 +7337,7 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
         for q in bubs:
             if max(0, min(q[2], X1) - max(q[0], X0)) * max(0, min(q[3], Y1) - max(q[1], Y0)) < 0.5 * min((q[2] - q[0]) * (q[3] - q[1]), (X1 - X0) * (Y1 - Y0)):
                 ch[max(0, q[1] - w_[0].start):max(0, q[3] - w_[0].start), max(0, q[0] - w_[1].start):max(0, q[2] - w_[1].start)] = False
-        for q in made:                                            # words that were checked and are whole stay
+        for q in made:  # words that were checked and are whole stay
             if max(0, min(q[0] + q[2], X1) - max(q[0], X0)) * max(0, min(q[1] + q[3], Y1) - max(q[1], Y0)) < 0.5 * (X1 - X0) * (Y1 - Y0):
                 ch[max(0, q[1] - w_[0].start):max(0, q[1] + q[3] - w_[0].start), max(0, q[0] - w_[1].start):max(0, q[0] + q[2] - w_[1].start)] = False
         _, l_ = labels_(dilate_(ch.astype(np.uint8), np.ones((21, 21), np.uint8)))
@@ -6420,14 +7345,14 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
         m = ch & np.isin(l_, i_[i_ > 0])
         out[w_][m] = C_in[w_][m]
         text_layer[w_][m] = 0
-    texts = _merge_boxes(hits, "text", 0.4) + [t for t in _merge_boxes(hits, "sfx", 0.4) if _in_box((t[0], t[1], t[2] - t[0], t[3] - t[1]), hits, 0.8)]      # (a sound effect in a text box is text)
+    texts = _merge_boxes(hits, "text", 0.4) + [t for t in _merge_boxes(hits, "sfx", 0.4) if _in_box((t[0], t[1], t[2] - t[0], t[3] - t[1]), hits, 0.8)]  # (a sound effect in a text box is text)
     for b in bubs:
         X0, Y0, X1, Y1 = max(0, b[0]), max(0, b[1]), min(W, b[2]), min(H, b[3])
         bw, bh = X1 - X0, Y1 - Y0
         if bw * bh > 0.12 * H * W or bw < 40 or bh < 40:
             continue
         if any((lambda v_: v_ > 0.5 * bw * bh or v_ > 0.8 * q[2] * q[3])(max(0, min(X1, q[0] + q[2]) - max(X0, q[0])) * max(0, min(Y1, q[1] + q[3]) - max(Y0, q[1]))) for q in made):
-            continue                                              # its words were just set whole
+            continue  # its words were just set whole
         sl = (slice(Y0, Y1), slice(X0, X1))
         c, o = C_in[sl].astype(np.int16), out[sl]
         lay = text_layer[sl]
@@ -6435,7 +7360,6 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
         put = lay > 0.3
         cutn, minor, cover = 0, False, 0.0
         if int(sum_(put)) > 40:
-            # old lettering still standing beside the new words
             z_ = np.zeros(put.shape, bool)
             for q in hits:
                 if q[0] in ("text", "sfx") and q[1] >= 0.4 and _in_box(q[2:6], [("bubble", 1.0, X0, Y0, bw, bh)], 0.8):
@@ -6455,7 +7379,6 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
                 if rg_.any() and float(mean_((min3(c[q_]) >= 225)[rg_])) >= 0.6:
                     m = (dilate_(cm_.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (lay[q_] <= 0.004) & ((lo_[q_] == i) | ~nw_[q_])
                     o[q_][m] = 255
-            # words are here: is every letter whole? (they may have been moved, so the English lettering is laid over them first)
             M = 60
             es = (slice(max(0, Y0 - M), min(H, Y1 + M)), slice(max(0, X0 - M), min(W, X1 + M)))
             tp = (lay * put).astype(np.float32)
@@ -6467,7 +7390,7 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
             m_ = cv2.matchTemplate(big_, tp, cv2.TM_CCORR)
             _, v, _, pt = cv2.minMaxLoc(m_)
             if v < 0.93 * float(sum_((tp * tp))):
-                continue                                          # made smaller, or set anew: those are whole
+                continue  # made smaller, or set anew: those are whole
             w0 = (es[0].start + pt[1], es[1].start + pt[0])
             lb = lab_ink[w0[0]:w0[0] + tp.shape[0], w0[1]:w0[1] + tp.shape[1]]
             ids, n_ = np.unique(lb[tp > 0.3], return_counts=True)
@@ -6478,9 +7401,9 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
             want_ = _letters_near((X0, Y0, X1, Y1), ge, st_ink, lab_ink)
             aw_ = sum(int(st_ink[i, 4]) for i in want_)
             cover = sum(min(have.get(int(i), 0), int(st_ink[i, 4])) for i in want_) / aw_ if aw_ and len(want_) >= 3 else 0.0
-            cutn += 0 if len(ids) < 4 else sum(1 for i in want_ if st_ink[i, 4] >= 60 and have.get(i, 0) < 0.08 * st_ink[i, 4])       # letters that are not there at all
+            cutn += 0 if len(ids) < 4 else sum(1 for i in want_ if st_ink[i, 4] >= 60 and have.get(i, 0) < 0.08 * st_ink[i, 4])  # letters that are not there at all
             small = 0
-            if len(ids) >= 3:                                      # an I, an apostrophe, a dot that is not there
+            if len(ids) >= 3:  # an I, an apostrophe, a dot that is not there
                 small = sum(1 for i in want_ if st_ink[i, 4] >= 12 and have.get(i, 0) < 0.15 * st_ink[i, 4])
             minor = cutn < max(2, 0.12 * len(ids)) and small > 0
             if minor:
@@ -6499,7 +7422,6 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
                 jz[max(0, t[1] - Y0):t[3] - Y0, max(0, t[0] - X0):t[2] - X0] = True
             if not (nonw & jz).any() or float(mean_(chg[nonw & jz])) > 0.1:
                 continue
-        # the bubble's white: what is white there, with the old lettering in it filled in
         g = cv2.cvtColor(C_in[sl], cv2.COLOR_BGR2GRAY)
         wh = (min3(c) >= 232).astype(np.uint8)
         nonw = wh == 0
@@ -6542,7 +7464,7 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
             continue
         k = int(np.argmax(np.bincount(lb[jp], minlength=n)[1:])) + 1
         reg = (lb == k)
-        hard = edged = 0                                           # letters that do not stand free on white: they lie on the drawing, with an edge of their own
+        hard = edged = 0  # letters that do not stand free on white: they lie on the drawing, with an edge of their own
         for i in range(1, n0):
             x_, y_, w_, h_ = (int(v) for v in st0[i, :4])
             if st0[i, 4] < 30:
@@ -6561,24 +7483,24 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
         if log:
             say("EDGED", "", (X0, Y0, bw, bh), hard, edged)
         glow_ = 0 < hard <= 0.3 * int(sum_(jp)) and edged >= 0.9 * hard and sum_(reg) >= 0.5 * bw * bh and not cutn
-        if glow_:    # the edge of a glowing bubble: those letters have a white edge all round, filled white nothing of them shows
+        if glow_:  # the edge of a glowing bubble: those letters have a white edge all round, filled white nothing of them shows
             hard = 0
-        stand = nonw & tz & ~jp                                    # old lettering that runs into the drawing round it: it can't be taken off cleanly
-        if int(sum_((col_ & jp))) > 200:                           # more lettering in the same colour, where the finder saw none
+        stand = nonw & tz & ~jp  # old lettering that runs into the drawing round it: it can't be taken off cleanly
+        if int(sum_((col_ & jp))) > 200:  # more lettering in the same colour, where the finder saw none
             hue_ = np.median(c[col_ & jp], axis=0)
             az |= max3(np.abs(c - hue_)) <= 45
-        rest = int(sum_((col_ & az & ~jp & (dilate_(jp.astype(np.uint8), np.ones((161, 161), np.uint8)) > 0) & (dilate_(reg.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0))))      # coloured lettering that would stay behind
+        rest = int(sum_((col_ & az & ~jp & (dilate_(jp.astype(np.uint8), np.ones((161, 161), np.uint8)) > 0) & (dilate_(reg.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0))))  # coloured lettering that would stay behind
         if rest > max(150, 0.15 * int(sum_(jp))) or float(mean_(reg[jp])) < 0.93 or sum_(reg) < 0.3 * bw * bh or hard > 0.12 * int(sum_(jp)) or int(sum_((stand & (dilate_(jp.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) & (g < 120)))) > 0.35 * int(sum_(jp)):
             if log:
                 say("FBUB art", "", (X0, Y0, bw, bh), round(float(mean_(reg[jp])), 2), round(sum_(reg) / bw / bh, 2), 'hard', hard, 'rest', rest, int(sum_(stand)), int(sum_(jp)))
-            if cutn and not minor and cover < 0.88:                # whole words or nothing
+            if cutn and not minor and cover < 0.88:  # whole words or nothing
                 undo(X0, Y0, X1, Y1)
             if log:
                 say("COVER", round(cover, 2))
             left.append((X0, Y0, bw, bh, "words partly on the drawing, left as they were" if not minor else "a dot or thin letter may be missing here"))
             continue
         let = _letters_near((X0, Y0, X1, Y1), ge, st_ink, lab_ink)
-        if len(let) >= 6:                                          # bits of the outline and of the drawing next to it: they stand clear of the words, or are far longer than a letter
+        if len(let) >= 6:  # bits of the outline and of the drawing next to it: they stand clear of the words, or are far longer than a letter
             hm_ = float(np.median([st_ink[i, 3] for i in let if st_ink[i, 4] >= 25] or [20]))
             if log:
                 say("LETS", "", [st_ink[i, :5].tolist() for i in let])
@@ -6588,7 +7510,7 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
                 gap = min((max(0, x_ - st_ink[j, 0] - st_ink[j, 2], st_ink[j, 0] - x_ - w_) + max(0, y_ - st_ink[j, 1] - st_ink[j, 3], st_ink[j, 1] - y_ - h_) for j in bd_ if j != i), default=0)
                 return gap > 1.3 * hm_ or (w_ > 2.2 * hm_ and not (0.8 * hm_ <= h_ <= 1.3 * hm_) and h_ > 0.35 * hm_)
             own_ = dilate_((nonw & ~jp & (g < 140)).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-            def tip_(i):                                           # a loose tip of the outline: the colour page has it too, at the same place
+            def tip_(i):  # a loose tip of the outline: the colour page has it too, at the same place
                 x_, y_, w_, h_ = (int(v) for v in st_ink[i, :4])
                 q_ = (slice(max(Y0, y_), min(Y1, y_ + h_)), slice(max(X0, x_), min(X1, x_ + w_)))
                 if q_[0].stop <= q_[0].start or q_[1].stop <= q_[1].start:
@@ -6637,7 +7559,7 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
                 es = (slice(max(0, ly0), min(H, ly1)), slice(max(0, lx0), min(W, lx1)))
                 al = alpha[es] * (dilate_(np.isin(lab_ink[es], let2).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
                 cn_, _ = cv2.findContours(reg.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-                full_ = cv2.drawContours(np.zeros(reg.shape, np.uint8), cn_, -1, 1, -1)       # the whole bubble, the places of the old letters too
+                full_ = cv2.drawContours(np.zeros(reg.shape, np.uint8), cn_, -1, 1, -1)  # the whole bubble, the places of the old letters too
                 room = erode_(np.pad(full_, 1), np.ones((3, 3), np.uint8))[1:-1, 1:-1]
                 fit = _fit_words(al, room, ((es[1].start + es[1].stop) / 2.0 - X0, (es[0].start + es[0].stop) / 2.0 - Y0), scales=(1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7))
                 let = let2
@@ -6652,12 +7574,12 @@ def finder_bubbles(out: np.ndarray, C_in: np.ndarray, hits, ge: np.ndarray, alph
         if log:
             say("FBUB", "", (X0, Y0, bw, bh), "cut" if cutn else "still", "letters", len(let), "scale", fit and fit[3])
         if fit is None:
-            if cutn and not minor:                                 # whole words or nothing
+            if cutn and not minor:  # whole words or nothing
                 undo(X0, Y0, X1, Y1)
             left.append((X0, Y0, bw, bh, "the English words do not fit this bubble" if let else "no whole English words found for this bubble"))
             continue
         if cutn and int(sum_(put)) > 40 and let and sum(int(st_ink[i, 4]) for i in let) < 0.93 * sum(k for i, k in have.items() if i and st_ink[i, 3] <= 0.6 * bh and st_ink[i, 2] <= 0.95 * bw and k > 0.5 * st_ink[i, 4]):
-            left.append((X0, Y0, bw, bh, "a letter may be missing here"))      # fewer letters than stand there already: no repair
+            left.append((X0, Y0, bw, bh, "a letter may be missing here"))  # fewer letters than stand there already: no repair
             continue
         a2, py, px, _sc = fit
         ok_w = (wh > 0) & reg
@@ -6690,7 +7612,7 @@ def empty_panel_text(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray) -> int:
     done = 0
     for i in range(1, n):
         x, y, w, h, a = (int(v) for v in st[i])
-        if a < 15000 or min(w, h) < 60 or a < 0.88 * w * h:       # a caption box / title bar is a solid rectangle; a black shape of the artwork (a leg, a mouth, a night sky) is not
+        if a < 15000 or min(w, h) < 60 or a < 0.88 * w * h:  # a caption box / title bar is a solid rectangle; a black shape of the artwork (a leg, a mouth, a night sky) is not
             continue
         if int(np.percentile(mx[lab == i], 99)) > 40:
             continue
@@ -6700,12 +7622,11 @@ def empty_panel_text(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray) -> int:
             continue
         br = (ge >= 110) & inner
         fr = float(sum_(br)) / float(sum_(inner))
-        if fr < 0.003 or fr > 0.5:                      # nothing to lay, or the English page has artwork (not lettering) here
+        if fr < 0.003 or fr > 0.5:  # nothing to lay, or the English page has artwork (not lettering) here
             continue
-        # the lettering's own halo / antialiasing: everything of the English page that is brighter than the panel, near a bright stroke
         near = dilate_(br.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         m = near & inner
-        out[inner] = C_in[inner]                         # whatever an earlier pass left inside the empty panel (white patches, half letters) goes first
+        out[inner] = C_in[inner]  # whatever an earlier pass left inside the empty panel (white patches, half letters) goes first
         up = np.maximum(out[m], Ew[m])
         out[m] = up
         done += int(sum_(m))
@@ -6716,15 +7637,18 @@ def far_from_words(out: np.ndarray, before: np.ndarray, hits) -> None:
     if not hits:
         return
     H, W = out.shape[:2]
+    if same_(out, before):
+        return
     nt = np.ones((H, W), np.uint8)
     for q in hits:
         if (q[0] in ("text", "bubble") or _in_box(q[2:6], hits, 0.6)) and q[1] >= 0.25:
             nt[max(0, q[3]):q[3] + q[5], max(0, q[2]):q[2] + q[4]] = 0
     far = cv2.distanceTransform(nt, cv2.DIST_L2, 3) > 90
-    _, lb = labels_(dilate_(any3((out != before)).astype(np.uint8), np.ones((9, 9), np.uint8)))
-    m = (lb > 0) & ~np.isin(lb, np.unique(lb[~far]))
+    nl, lb = labels_(dilate_(any3((out != before)).astype(np.uint8), np.ones((9, 9), np.uint8)))
+    at = np.zeros(nl, bool)
+    at[lb[~far]] = True
+    m = (lb > 0) & ~at[lb]
     out[m] = before[m]
-    # a piece of an English word set right beside words of the colour page that still stand (a list on a dark board the finder does not read): it goes too
     chg = any3((out != before))
     if not chg.any():
         return
@@ -6757,9 +7681,8 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
     white = (min3(C_in) >= 232).astype(np.uint8)
     wclose = morph_(white, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     hsv_ = cv2.cvtColor(C_in, cv2.COLOR_BGR2HSV)
-    _grn = (hsv_[..., 0] >= 35) & (hsv_[..., 0] <= 90) & (hsv_[..., 1] > 50)                     # green pointer lines and their dots are artwork, not lettering
-    strokes = (((gcc < 150) | (hsv_[..., 1] > 110)) & (wclose == 0) & ~_grn).astype(np.uint8)       # Japanese glyph strokes: dark or coloured, not part of the white halo itself
-    # a glyph stroke has white all round it; the dark panel itself is one huge component and is dropped by size
+    _grn = (hsv_[..., 0] >= 35) & (hsv_[..., 0] <= 90) & (hsv_[..., 1] > 50)  # green pointer lines and their dots are artwork, not lettering
+    strokes = (((gcc < 150) | (hsv_[..., 1] > 110)) & (wclose == 0) & ~_grn).astype(np.uint8)  # Japanese glyph strokes: dark or coloured, not part of the white halo itself
     n, lab, st, _ = components_(strokes, connectivity=8)
     keep = np.zeros(n, bool)
     for i in range(1, n):
@@ -6772,14 +7695,15 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         if sum_(ring) and float(mean_(white[sl][ring])) >= 0.45:
             keep[i] = True
     S = keep[lab]
+    lab = strokes = wclose = None
     if not S.any():
-        S[0, 0] = True          # nothing Japanese here: only English-only labels (below) can apply; the group-size test drops this dummy
+        S[0, 0] = True  # nothing Japanese here: only English-only labels (below) can apply; the group-size test drops this dummy
     Sd = dilate_(S.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (71, 71))) > 0
     zone = ((white > 0) & Sd) | (dilate_(S.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
     zone = morph_(zone.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
-    # the white halo continues past the glyphs that were recognised (ruby, joined strokes): follow it a little further
+    Sd = None
     _wz = (white > 0).astype(np.uint8)
-    _thick = cv2.distanceTransform((gcc >= 170).astype(np.uint8), cv2.DIST_L2, 5) > 15            # a big white area is artwork (fin, legs), never halo
+    _thick = cv2.distanceTransform((gcc >= 170).astype(np.uint8), cv2.DIST_L2, 5) > 15  # a big white area is artwork (fin, legs), never halo
     _artm = dilate_(_thick.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0
     _wz[_artm] = 0
     for _ in range(3):
@@ -6800,43 +7724,43 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
             continue
         if float(mean_(protect[sl][zm > 0])) > 0.05:
             continue
-        if hits:                                                  # a white path through black rock looks like a halo too: only where the finder sees words
+        if hits:  # a white path through black rock looks like a halo too: only where the finder sees words
             tz_ = np.zeros(zm.shape, bool)
             for q in hits:
                 if q[0] in ("text", "sfx") and q[1] >= 0.25:
                     tz_[max(0, q[3] - 14 - sl[0].start):max(0, q[3] + q[5] + 14 - sl[0].start), max(0, q[2] - 14 - sl[1].start):max(0, q[2] + q[4] + 14 - sl[1].start)] = True
             if float(mean_(tz_[zm > 0])) < 0.4:
                 continue
-            if int(sum_((~tz_ & (zm > 0)))) > 80:                   # its white edge runs on into a white shape of the drawing
+            if int(sum_((~tz_ & (zm > 0)))) > 80:  # its white edge runs on into a white shape of the drawing
                 left.append(zm_full(sl, zm))
                 continue
         ring = (dilate_(zm, np.ones((21, 21), np.uint8)) > 0) & (dilate_(zm, np.ones((5, 5), np.uint8)) == 0)
         if sum_(ring) < 200:
             continue
-        _blue = (hsv_[..., 0] >= 100) & (hsv_[..., 0] <= 135) & (hsv_[..., 1] > 120) & (hsv_[..., 2] > 80)
+        _hq = hsv_[sl]
+        _blue = (_hq[..., 0] >= 100) & (_hq[..., 0] <= 135) & (_hq[..., 1] > 120) & (_hq[..., 2] > 80)
         _sz = (S[sl] & (zm > 0))
-        if int(sum_(_sz)) and float(mean_(_blue[sl][_sz])) >= 0.35:        # a blue title lettering is not a halo label
+        if int(sum_(_sz)) and float(mean_(_blue[_sz])) >= 0.35:  # a blue title lettering is not a halo label
             continue
-        if int(sum_(_thick[sl][dilate_(zm, np.ones((81, 81), np.uint8)) > 0])) > 50:                              # sits against big white artwork (a different colour behind it): not transplanted, left exactly as the colour page has it
+        if int(sum_(_thick[sl][dilate_(zm, np.ones((81, 81), np.uint8)) > 0])) > 50:  # sits against big white artwork (a different colour behind it): not transplanted, left exactly as the colour page has it
             left.append(zm_full(sl, zm))
             continue
-        if (_artm[sl] & (dilate_(zm, np.ones((9, 9), np.uint8)) > 0)).any():                # part of it could not be cleaned: whole or not at all
+        if (_artm[sl] & (dilate_(zm, np.ones((9, 9), np.uint8)) > 0)).any():  # part of it could not be cleaned: whole or not at all
             left.append(zm_full(sl, zm))
             continue
         _wf = float(mean_((white[sl][ring] > 0)))
         _nw = ring & (white[sl] == 0)
         if tracing():
             say("HALOL", "", x, y, w, h, "white", round(_wf, 2), "dark", round(float(mean_((gcc[sl][_nw] < 100))), 3) if _nw.any() else None)
-        if _wf > 0.3 or sum_(_nw) < 150 or float(mean_((gcc[sl][_nw] < 100))) < 0.96:        # not a flat dark panel all round (partly on the monster / artwork: left for you)
-            if _wf <= 0.3 and sum_(_nw) >= 150 and float(mean_((gcc[sl][_nw] < 100))) >= 0.9 and int(sum_(zm)) >= 15000:      # nearly: its last lines run over a figure. Left whole in Japanese, with nothing English laid over it
+        if _wf > 0.3 or sum_(_nw) < 150 or float(mean_((gcc[sl][_nw] < 100))) < 0.96:  # not a flat dark panel all round (partly on the monster / artwork: left for you)
+            if _wf <= 0.3 and sum_(_nw) >= 150 and float(mean_((gcc[sl][_nw] < 100))) >= 0.9 and int(sum_(zm)) >= 15000:  # nearly: its last lines run over a figure. Left whole in Japanese, with nothing English laid over it
                 left.append(zm_full(sl, zm)); _force = True
             continue
         pix = C_in[sl][_nw & (gcc[sl] < 100)].astype(np.int16)
         _md = np.median(pix, axis=0)
-        if float(mean_((np.abs(pix - _md).max(axis=1) <= 22))) < 0.8:        # one flat colour all round (a thin pointer line or antialiasing may differ)
+        if float(mean_((np.abs(pix - _md).max(axis=1) <= 22))) < 0.8:  # one flat colour all round (a thin pointer line or antialiasing may differ)
             continue
         pix = pix[np.abs(pix - _md).max(axis=1) <= 22]
-        # the panel is a large area of that colour; a single thick coloured letter of a sound effect (with a white hole in it) is not a panel
         _pc0 = np.median(pix, axis=0)
         _pw = (slice(max(0, y - 700), min(H, y + h + 700)), slice(max(0, x - 700), min(W, x + w + 700)))
         _pf = (max3(np.abs(C_in[_pw].astype(np.int16) - _pc0)) <= 22).astype(np.uint8)
@@ -6849,7 +7773,7 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         if _pa < 90000 and (_pa < 45000 or int(_pc0.max() - _pc0.min()) >= 60):
             continue
         blobs.append((i, sl, _pc0, zm))
-    # a label whose row carries more Japanese lettering that no flat-panel label covers (a menu whose values lie over the artwork): the row is not a clean panel label, left as the colour page has it
+    lg = hsv_ = zone = grp = _wz = _thick = None
     _zall = np.zeros((H, W), np.uint8)
     for i, sl, col, zm in blobs:
         _zall[sl] |= zm
@@ -6862,7 +7786,7 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         _band = dilate_(_zf, cv2.getStructuringElement(cv2.MORPH_RECT, (701, 31))) > 0
         if int(sum_((_orph & _band))) >= 1000:
             _bigorph = True
-    if _bigorph:                                          # the whole menu / table is left to you rather than half-done
+    if _bigorph:  # the whole menu / table is left to you rather than half-done
         for i, sl, col, zm in blobs:
             left.append(zm_full(sl, zm))
         blobs = []
@@ -6874,7 +7798,6 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
     for i, sl, col, zm in blobs:
         allb[sl] |= zm
     allb_d = dilate_(allb, np.ones((9, 9), np.uint8)) > 0
-    # English labels: the same stroke test on the English page (black letters with white all round them, on black)
     ew = (ge_ >= 200).astype(np.uint8)
     ewc = morph_(ew, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     es = ((ge_ < 110) & (ewc == 0)).astype(np.uint8)
@@ -6890,25 +7813,26 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         if sum_(ring) and float(mean_(ew[sl][ring])) >= 0.45:
             kp[i] = True
     Se = kp[le]
+    le = es = _zall = _orph = S = None
     Sed = dilate_(Se.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (43, 43))) > 0
     ez = ((ewc > 0) & Sed) | (dilate_(Se.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
     ez = morph_(ez.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     _ewz = ewc.copy()
-    _ewz[dilate_((cv2.distanceTransform(ewc, cv2.DIST_L2, 5) > 30).astype(np.uint8), np.ones((41, 41), np.uint8)) > 0] = 0     # big white areas (boxes) are not label halo
+    _ewz[dilate_((cv2.distanceTransform(ewc, cv2.DIST_L2, 5) > 30).astype(np.uint8), np.ones((41, 41), np.uint8)) > 0] = 0  # big white areas (boxes) are not label halo
     for _ in range(3):
         ez = ((dilate_(ez, np.ones((21, 21), np.uint8)) & _ewz) | ez).astype(np.uint8)
+    Se = Sed = _ewz = ewc = None
     near = dilate_(allb, np.ones((61, 61), np.uint8)) > 0
     n2, lab2, st2, _ = components_(ez, connectivity=8)
     hit = np.unique(lab2[near & (ez > 0)])
     hit = hit[hit > 0]
-    # flat-fill the Japanese labels
     res = out.copy()
     _rw = (dilate_(allb, np.ones((81, 81), np.uint8)) > 0) & ~protect
-    res[_rw] = C_in[_rw]                                    # drop whatever earlier passes put here: this label is redone from scratch
+    res[_rw] = C_in[_rw]  # drop whatever earlier passes put here: this label is redone from scratch
     for sl, zm in left:
         _lz = (dilate_(zm, np.ones((61, 61), np.uint8)) > 0) & ~protect[sl]
         res[sl][_lz] = C_in[sl][_lz]
-    for j in range(1, n2):                                 # and the English label that belongs to it: nothing of it is laid down
+    for j in range(1, n2):  # and the English label that belongs to it: nothing of it is laid down
         x, y, w, h, a = (int(v) for v in st2[j])
         _bb = (slice(max(0, y - 10), min(H, y + h + 10)), slice(max(0, x - 10), min(W, x + w + 10)))
         if a >= 250 and float(mean_(leftd[_bb])) > 0.2 and w * h < 400000:
@@ -6916,17 +7840,15 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
             res[_bb][_rr] = C_in[_bb][_rr]
     for i, sl, col, zm in blobs:
         m = dilate_(zm, np.ones((7, 7), np.uint8)) > 0
-        m &= ~_artm[sl]                                      # next to a leg / fin the halo is left alone, never painted over the art
+        m &= ~_artm[sl]  # next to a leg / fin the halo is left alone, never painted over the art
         res[sl][m] = col.astype(np.uint8)
     _g0 = (_grn & (gcc < 170)).astype(np.uint8)
     _gd = dilate_(_g0, np.ones((7, 7), np.uint8))
-    _gk = np.array([False, True])
-    _lg = (_gd > 0).astype(np.intp)
     _ng2, _lg2, _sg2, _ = components_(_gd, connectivity=8)
     _gk2 = np.zeros(_ng2, bool)
-    _gk2[1:] = np.maximum(_sg2[1:, cv2.CC_STAT_WIDTH], _sg2[1:, cv2.CC_STAT_HEIGHT]) >= 40          # long things only: a pointer line, not a fleck of colour
+    _gk2[1:] = np.maximum(_sg2[1:, cv2.CC_STAT_WIDTH], _sg2[1:, cv2.CC_STAT_HEIGHT]) >= 40  # long things only: a pointer line, not a fleck of colour
     _longl = _gk2[_lg2]
-    # bits of Japanese halo / glyph the zone missed, lying on the same flat panel: small isolated pieces whose surroundings are all panel colour
+    _lg2 = _gd = _g0 = ez = near = None
     for i, sl, col, zm in blobs:
         _zf = np.zeros((H, W), np.uint8)
         _zf[sl] = zm
@@ -6935,8 +7857,8 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         _zc = _zf[_bx]
         _R = (dilate_(_zc, np.ones((141, 141), np.uint8)) > 0) & ~protect[_bx]
         _pc = max3(np.abs(res[_bx].astype(np.int16) - col.astype(np.int16))) <= 40
-        _ex = dilate_(_longl[_bx].astype(np.uint8), np.ones((9, 9), np.uint8)) > 0                # the pointer line with its white edge
-        _np = (_R & ~_pc & ~_ex).astype(np.uint8)          # pointer lines are artwork, never 'leftovers'
+        _ex = dilate_(_longl[_bx].astype(np.uint8), np.ones((9, 9), np.uint8)) > 0  # the pointer line with its white edge
+        _np = (_R & ~_pc & ~_ex).astype(np.uint8)  # pointer lines are artwork, never 'leftovers'
         _nn, _ln, _sn, _ = components_(_np, connectivity=8)
         for _k in range(1, _nn):
             _x, _y, _w, _h, _a = (int(v) for v in _sn[_k])
@@ -6948,7 +7870,6 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
             if sum_(_rg) and float(mean_(_pc[_s2][_rg])) >= 0.5:
                 _md2 = (dilate_(_mk, np.ones((7, 7), np.uint8)) > 0) & ~_ex[_s2]
                 res[_bx][_s2][_md2] = col.astype(np.uint8)
-    # the green pointer lines (with their white edge and end dot) are artwork: put them back exactly as the colour page has them
     _lm = _longl & (dilate_(allb, np.ones((81, 81), np.uint8)) > 0) & ~protect
     res[_lm] = C_in[_lm]
     painted = 0
@@ -6965,8 +7886,7 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         fm = np.zeros_like(cm)
         cv2.drawContours(fm, cs, -1, 1, -1)
         if float(mean_(protect[sl][fm > 0])) > 0.3:
-            continue                                         # lies on lettering that is left alone on purpose
-        # it may only land on the label's own flat panel: Japanese halo already flattened above, or dark flat panel
+            continue  # lies on lettering that is left alone on purpose
         under = (gcc[sl] < 100) | allb_d[sl] | (white[sl] > 0)
         if float(mean_(under[fm > 0])) < 0.88:
             continue
@@ -6975,8 +7895,6 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         res[sl] = (res[sl].astype(np.float32) * (1 - al) + eng * al).astype(np.uint8)
         _pmask[sl] |= fm
         painted += 1
-    # English-only labels (the colour page has nothing there, flat dark panel): lay the English label exactly as the English page has it, so the letters'
-    # enclosed counters stay white like the outline instead of showing the panel colour through them
     hitset = set(int(j) for j in hit)
     _eo = []; _late = []
     for j in range(1, n2):
@@ -7004,7 +7922,7 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         if float(pix.std(axis=0).max()) > 14:
             continue
         _eo.append((sl, fd, fm))
-    if _eo:                                                   # plain white letters without an enclosed hole (H, I, !) are not caught by the label test above
+    if _eo:  # plain white letters without an enclosed hole (H, I, !) are not caught by the label test above
         _nw3, _lw3, _sw3, _ = components_(ew, connectivity=8)
         for j in range(1, _nw3):
             x, y, w, h, a = (int(v) for v in _sw3[j])
@@ -7029,7 +7947,7 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         q_ = C_in[y0_:y0_ + fm.shape[0], x0_:x0_ + fm.shape[1]][dilate_(fm, np.ones((5, 5), np.uint8)) > 0].astype(np.int16)
         return float(mean_((np.abs(q_ - col_).max(axis=1) <= 22))) if len(q_) else 0.0
     _blocked = []; _eo0 = len(_eo)
-    for _rnd in range(6 if _eo else 0):                       # letters that stand in line with letters already taken, on the same flat panel, belong to the same word
+    for _rnd in range(6 if _eo else 0):  # letters that stand in line with letters already taken, on the same flat panel, belong to the same word
         _new = []
         for it in _late:
             (sy, sx) = it[0]
@@ -7037,7 +7955,7 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
             for (ty, tx), _fd, _fm in _eo + _blocked:
                 th_, tw_ = ty.stop - ty.start, tx.stop - tx.start
                 gy_ = max(ty.start - sy.stop, sy.start - ty.stop); gx_ = max(tx.start - sx.stop, sx.start - tx.stop)
-                _dot = th_ >= 30 and max(hh_, ww_) <= 0.7 * th_ and 0 <= sy.start - ty.stop + 3 <= 0.5 * th_ and gx_ < 0 and tw_ <= 1.2 * th_      # the point of an exclamation mark
+                _dot = th_ >= 30 and max(hh_, ww_) <= 0.7 * th_ and 0 <= sy.start - ty.stop + 3 <= 0.5 * th_ and gx_ < 0 and tw_ <= 1.2 * th_  # the point of an exclamation mark
                 if not _dot and not (0.6 * th_ <= hh_ <= 1.5 * th_ and 0.2 * tw_ <= ww_ <= 1.8 * tw_):
                     continue
                 if not (_dot or (gy_ <= 0.8 * th_ and abs((ty.start + ty.stop) - (sy.start + sy.stop)) >= th_ and gx_ < -0.4 * min(ww_, tw_)) or (gx_ <= 0.6 * th_ and gy_ < -0.6 * min(hh_, th_))):
@@ -7054,22 +7972,22 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         if not _new:
             break
         _late = [t for t in _late if not any(t is u for u in _new)]
-    if _blocked and len(_blocked) <= 2 and len(_eo) >= 3:     # one letter runs into the artwork beside the panel: the whole word moves over a little so that every letter stands on the panel
+    if _blocked and len(_blocked) <= 2 and len(_eo) >= 3:  # one letter runs into the artwork beside the panel: the whole word moves over a little so that every letter stands on the panel
         _cx = [(t[0][1].start + t[0][1].stop) / 2 for t in _eo + _blocked]; _cy = [(t[0][0].start + t[0][0].stop) / 2 for t in _eo + _blocked]
         _mw = max(t[0][1].stop - t[0][1].start for t in _eo); _mh = max(t[0][0].stop - t[0][0].start for t in _eo)
-        if max(_cx) - min(_cx) <= 1.2 * _mw or max(_cy) - min(_cy) <= 1.2 * _mh:            # they really are one word
+        if max(_cx) - min(_cx) <= 1.2 * _mw or max(_cy) - min(_cy) <= 1.2 * _mh:  # they really are one word
             pt_ = np.median(C_in[_eo[0][0]].reshape(-1, 3), axis=0)
             for _dd, _dx9, _dy9 in sorted((abs(dx_) + abs(dy_), dx_, dy_) for dx_ in range(-24, 25, 4) for dy_ in range(-64, 65, 4)):
                 if all(_flat_at(t, pt_, _dx9, _dy9) >= 0.98 for t in _eo + _blocked):
                     Ew = cv2.warpAffine(Ew, np.float32([[1, 0, _dx9], [0, 1, _dy9]]), (W, H), borderMode=cv2.BORDER_REPLICATE)
                     _eo = [((slice(t[0][0].start + _dy9, t[0][0].stop + _dy9), slice(t[0][1].start + _dx9, t[0][1].stop + _dx9)), t[1], t[2]) for t in _eo + _blocked]
                     break
-    for sl, fd, fm in _eo:                                    # reset every label's footprint first, so one label's reset never wipes another's English
+    for sl, fd, fm in _eo:  # reset every label's footprint first, so one label's reset never wipes another's English
         res[sl][fd] = C_in[sl][fd]
     if _eo:
         for sl, fd, fm in _eo:
             _pmask[sl] |= fm
-        _ua = np.zeros((H, W), np.float32)                    # one union alpha: two touching labels never leave a half-blended seam between them
+        _ua = np.zeros((H, W), np.float32)  # one union alpha: two touching labels never leave a half-blended seam between them
         for sl, fd, fm in _eo:
             _ua[sl] = np.maximum(_ua[sl], fm.astype(np.float32))
             painted += 1
@@ -7077,7 +7995,7 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         _bb = (slice(max(0, _ya.min() - 3), _ya.max() + 4), slice(max(0, _xa.min() - 3), _xa.max() + 4))
         _al = cv2.GaussianBlur(_ua[_bb], (3, 3), 0)[..., None]
         res[_bb] = (res[_bb].astype(np.float32) * (1 - _al) + Ew[_bb].astype(np.float32) * _al).astype(np.uint8)
-    if _eo:                                                   # English halo / counter pixels the zone missed next to a pasted label: take them from the English page too
+    if _eo:  # English halo / counter pixels the zone missed next to a pasted label: take them from the English page too
         _um = np.zeros((H, W), np.uint8)
         for sl, fd, fm in _eo:
             _um[sl] |= fm
@@ -7085,20 +8003,14 @@ def halo_labels(out: np.ndarray, C_in: np.ndarray, Ew: np.ndarray, protect: np.n
         _gap = _ud & (min3(Ew) >= 200) & (max3(res) < 90) & ~protect & (dilate_(_um, np.ones((3, 3), np.uint8)) > 0) if False else (_ud & (min3(Ew) >= 200) & (max3(res) < 90) & ~protect)
         _gap = morph_(_gap.astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)) > 0
         res[_gap] = Ew[_gap]
-        _cl = morph_(_um, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))) > 0       # slivers enclosed between pasted pieces of one label
+        _cl = morph_(_um, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))) > 0  # slivers enclosed between pasted pieces of one label
         _cl &= (_um == 0) & ~protect
         res[_cl] = Ew[_cl]
-    res[_lm] = C_in[_lm]                                       # the colour page's own pointer lines win over anything the English label brought with it
+    res[_lm] = C_in[_lm]  # the colour page's own pointer lines win over anything the English label brought with it
     if painted or _force:
         out[:] = res
     return painted
 
-# ---------------------------------------------------------------------------------------------------------------------------------
-# Bubble outlines from a small segmentation model (optional). It only adds shape information (where two touching bubbles divide, which part of a
-# white area is one bubble); the program's own detection stays the main bubble finder. The model is a YOLO11s-seg manga model (MIT licence, chiqui7/yolo11-manga-seg)
-# stored at the very end of this file; a better model.onnx (JustANormalTinkerer/hayai-yolo26m-segmentation-better) is used instead when one sits next to the program,
-# in the Downloads folder, or at the path in LT_BUBBLE_MODEL. Needs the onnxruntime package; without it, or with --no-model, everything runs as before.
-# ---------------------------------------------------------------------------------------------------------------------------------
 _BM = {"tried": False, "sess": None, "size": 1024, "nc": 0, "bubble": None, "src": ""}
 
 
@@ -7167,7 +8079,7 @@ def _bm_load() -> bool:
     if os.environ.get("LT_BUBBLE_MODEL"):
         cands.append(Path(os.environ["LT_BUBBLE_MODEL"]))
     mdir = _models_dir()
-    cands += sorted(mdir.glob("*.onnx"), key=lambda p: (p.name != "model.onnx", p.name))       # the one-time-download folder first
+    cands += sorted(mdir.glob("*.onnx"), key=lambda p: (p.name != "model.onnx", p.name))  # the one-time-download folder first
     for d in (here, Path.home() / "Downloads"):
         for nm in ("model.onnx", "yolo11s-seg.onnx"):
             cands.append(d / nm)
@@ -7198,8 +8110,6 @@ def _bm_load() -> bool:
     return False
 
 
-# ---------------------------------------------------------------- text finder (look-only): KoharuLayout RF-DETR, rfdetr-seg-2xlarge.onnx
-# Points at lettering that is still Japanese, so the second look knows where to check. It never touches a pixel. The answers are cached per page, so a page is looked at once.
 _TF = {"tried": False, "sess": None, "size": 768, "src": "", "why": ""}
 _TF_FILE = "rfdetr-seg-2xlarge.onnx"
 
@@ -7282,7 +8192,7 @@ def text_hits(img: np.ndarray) -> list:
         return []
     ss, S = _TF["sess"], _TF["size"]
     page, ws = img, work_scale(img.shape[1], img.shape[0])
-    if ws != 1:                                            # small pages are enlarged first: small lettering is lost otherwise
+    if ws != 1:  # small pages are enlarged first: small lettering is lost otherwise
         img = cv2.resize(img, None, fx=ws, fy=ws, interpolation=cv2.INTER_CUBIC if ws > 1 else cv2.INTER_AREA)
     nm, H, W, T = ("text", "sfx", "bubble", "panel"), img.shape[0], img.shape[1], 1100
     low = {0: 0.15, 1: 0.15, 2: 0.3}
@@ -7379,7 +8289,7 @@ def run_text_finder(paths: list, ready=None):
             print(f"  ({Path(p).name}: not looked at, {type(e).__name__})", flush=True)
         if i % 10 == 0 or i == len(todo):
             print(f"  {i}/{len(todo)}  ({time.time() - t0:.0f}s)", flush=True)
-    _TF.update(sess=None, tried=False)                          # free its memory before the workers start
+    _TF.update(sess=None, tried=False)  # free its memory before the workers start
     import gc
     gc.collect()
 
@@ -7430,7 +8340,7 @@ def _split_by_shapes(comp: np.ndarray, shapes: list) -> tuple:
     Returns (labels, set of the new labels made by splitting)."""
     comp = comp.copy()
     nxt = int(comp.max()) + 1
-    confirmed = set()                  # labels made by splitting one white area into the bubbles the outlines show
+    confirmed = set()  # labels made by splitting one white area into the bubbles the outlines show
     for cid in range(1, int(comp.max()) + 1):
         cm = comp == cid
         area = int(sum_(cm))
@@ -7444,7 +8354,6 @@ def _split_by_shapes(comp: np.ndarray, shapes: list) -> tuple:
             seeded = seeds > 0
             if sum_(seeded) < 0.5 * area:
                 continue
-            # every pixel of the white area goes to the nearest outlined bubble
             dists = np.stack([cv2.distanceTransform((seeds != j).astype(np.uint8), cv2.DIST_L2, 3) for j in range(1, len(rel) + 1)])
             inst = dists.argmin(0) + 1
             for j in range(1, len(rel) + 1):
@@ -7456,7 +8365,6 @@ def _split_by_shapes(comp: np.ndarray, shapes: list) -> tuple:
     return comp, confirmed
 
 
-# ---------------------------------------------------------------- bubble outlines from Gemini (look-only, opt-in: --ai-bubbles)
 _GB_PROMPT = ("Give the segmentation masks for every speech bubble, thought bubble and narration caption box on this manga page. "
               "A bubble is the white (or tinted) area inside its outline, including the part that touches another bubble or is cut off by the page edge; "
               "when two bubbles touch or overlap, return each one as its own item. Do not include sound effects, panel borders or artwork. "
@@ -7494,14 +8402,14 @@ def _gb_parse(text: str, H: int, W: int) -> list:
                     png = png.split(",", 1)[1] if png.startswith("data:") else png
                     import io
                     from PIL import Image
-                    m = np.array(Image.open(io.BytesIO(base64.b64decode(png))).convert("L"))           # PIL, so a damaged picture is skipped quietly (no library warning in the log)
+                    m = np.array(Image.open(io.BytesIO(base64.b64decode(png))).convert("L"))  # PIL, so a damaged picture is skipped quietly (no library warning in the log)
                 except Exception:  # noqa: BLE001
                     fault()
                     m = None
             if m is not None:
                 m = cv2.resize(m, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR) > 127
             else:
-                m = np.ones((y1 - y0, x1 - x0), bool)          # some Gemini models give only the box: the box then stands in for the outline
+                m = np.ones((y1 - y0, x1 - x0), bool)  # some Gemini models give only the box: the box then stands in for the outline
             full = np.zeros((H, W), bool)
             full[y0:y1, x0:x1] = m
             if int(sum_(full)) > 400:
@@ -7510,6 +8418,24 @@ def _gb_parse(text: str, H: int, W: int) -> list:
             fault()
             continue
     return out
+
+
+def _gb_rest(pf: Path, secs: float, n: int = 0) -> None:
+    """Leaves a Gemini model alone for a while (all workers see it)."""
+    try:
+        pf.parent.mkdir(parents=True, exist_ok=True)
+        tmp = pf.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"until": time.time() + secs, "n": n}), encoding="utf-8")
+        os.replace(tmp, pf)
+    except OSError:
+        pass
+
+
+def _gb_paused(pf: Path) -> dict:
+    try:
+        return json.loads(pf.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def gemini_bubble_shapes(img: np.ndarray) -> list:
@@ -7537,7 +8463,7 @@ def gemini_bubble_shapes(img: np.ndarray) -> list:
         if _GB["be"] is None:
             import logging
             import warnings
-            logging.getLogger("google_genai").setLevel(logging.ERROR)          # its long "automatic function calling" notice on every page only hides the real messages
+            logging.getLogger("google_genai").setLevel(logging.ERROR)  # its long "automatic function calling" notice on every page only hides the real messages
             logging.getLogger("google_genai.models").setLevel(logging.ERROR)
             warnings.filterwarnings("ignore", message=".*automatic function calling.*")
             k = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
@@ -7547,28 +8473,25 @@ def gemini_bubble_shapes(img: np.ndarray) -> list:
         text, used = None, None
         now = time.time()
         for model in _GB["models"]:
-            pf = cdir / ("_pause_" + re.sub(r"[^A-Za-z0-9._-]", "_", model) + ".json")      # shared by all workers: a model whose quota is used up is skipped for a while
-            try:
-                if pf.exists() and now < float(json.loads(pf.read_text(encoding="utf-8")).get("until", 0)):
-                    continue
-            except Exception:  # noqa: BLE001
-                fault()
-                pass
-            for attempt in range(4):
+            pf = cdir / ("_pause_" + re.sub(r"[^A-Za-z0-9._-]", "_", model) + ".json")  # shared by all workers: a model whose quota is used up is skipped for a while
+            if now < float(_gb_paused(pf).get("until", 0)):
+                continue
+            if time.time() - now > 30:  # the page goes on without it
+                return []
+            for attempt in range(2):
                 try:
-                    cfg_kw = {"response_mime_type": "application/json"}
+                    cfg_kw = {"response_mime_type": "application/json", "http_options": types.HttpOptions(timeout=25000)}
                     part = types.Part.from_bytes(data=jpg.tobytes(), mime_type="image/jpeg")
                     try:
                         cfg = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_budget=0), **cfg_kw)
                         r = be.client.models.generate_content(model=model, contents=[part, _GB_PROMPT], config=cfg)
                     except Exception as e1:  # noqa: BLE001
-                        fault()
-                        if "thinking" not in str(e1).lower():
+                        if "thinking" not in str(e1).lower() and "INVALID_ARGUMENT" not in str(e1):  # (newer models refuse a budget of 0 without saying so)
                             raise
                         r = be.client.models.generate_content(model=model, contents=[part, _GB_PROMPT], config=types.GenerateContentConfig(**cfg_kw))
                     text, used = r.text or "", model
                     try:
-                        pf.unlink(missing_ok=True)                       # it answers again
+                        pf.unlink(missing_ok=True)  # it answers again
                     except OSError:
                         pass
                     break
@@ -7578,28 +8501,23 @@ def gemini_bubble_shapes(img: np.ndarray) -> list:
                     low = msg.lower()
                     if "resource_exhausted" in low or "429" in msg:
                         daily = "per day" in low or "perday" in low
-                        try:                                             # leave this model alone for a while, longer each time; the page does not wait for it
-                            cdir.mkdir(parents=True, exist_ok=True)
-                            try:
-                                old = json.loads(pf.read_text(encoding="utf-8"))
-                            except Exception:  # noqa: BLE001
-                                fault()
-                                old = {}
-                            n_ = int(old.get("n", 0))
-                            if time.time() > float(old.get("until", 0)):     # not when another worker has just written it
-                                n_ += 1
-                                pf.write_text(json.dumps({"until": time.time() + (3 * 3600 if daily else min(3600, 60 * 2 ** (n_ - 1))), "n": n_}), encoding="utf-8")
-                        except OSError:
-                            pass
+                        old = _gb_paused(pf)  # leave this model alone for a while, longer each time; the page does not wait for it
+                        if time.time() > float(old.get("until", 0)):  # not when another worker has just written it
+                            n_ = int(old.get("n", 0)) + 1
+                            _gb_rest(pf, 3 * 3600 if daily else min(3600, 60 * 2 ** (n_ - 1)), n_)
                         if not _GB.get("moved_" + model):
                             _GB["moved_" + model] = True
                             print(f"Gemini model {model}: quota used up - moving to the next model.", flush=True)
-                        break                                            # next model
-                    if any(c in msg for c in ("500", "503", "504", "UNAVAILABLE", "timed out")) and attempt < 3:
-                        time.sleep(2 + 2 * attempt)
-                        continue
+                        break  # next model
+                    if any(c in msg for c in ("500", "503", "504", "UNAVAILABLE", "timed out")):
+                        if attempt < 1 and time.time() - now < 12:
+                            time.sleep(2)
+                            continue
+                        _gb_rest(pf, 120)  # busy: every worker leaves it alone for two minutes
+                        break
                     if any(c in msg for c in ("404", "NOT_FOUND", "400", "INVALID_ARGUMENT")):
-                        break                                            # this model cannot do it: next model
+                        _gb_rest(pf, 86400)  # this model cannot do it: not asked again today
+                        break
                     raise
             if text is not None:
                 break
@@ -7610,7 +8528,7 @@ def gemini_bubble_shapes(img: np.ndarray) -> list:
             return []
         try:
             cdir.mkdir(parents=True, exist_ok=True)
-            cfile.write_text(json.dumps({"model": used, "text": text}), encoding="utf-8")        # the answer only; never the key
+            cfile.write_text(json.dumps({"model": used, "text": text}), encoding="utf-8")  # the answer only; never the key
         except OSError:
             pass
         return _gb_parse(text, H, W)
@@ -7651,7 +8569,7 @@ def _gb_rank(be, want: str) -> list:
     return out
 
 
-_WS: dict = {}               # while a page is worked on at another size: the page as it came in, and the enlarged size
+_WS: dict = {}  # while a page is worked on at another size: the page as it came in, and the enlarged size
 
 
 def get_shapes(img: np.ndarray) -> list:
@@ -7671,7 +8589,7 @@ def _get_shapes(img: np.ndarray) -> list:
         return sh or bubble_shapes(img)
     except Exception:  # noqa: BLE001
         fault()
-        return sh               # outlines are only a help; whatever goes wrong here, the page is made without them
+        return sh  # outlines are only a help; whatever goes wrong here, the page is made without them
 
 
 def cmd_bubbles_test(a) -> None:
@@ -7707,13 +8625,12 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
     if not blocks:
         return []
     ncomp, comp = labels_(covered.astype(np.uint8), connectivity=4)
-    # drawn lines that end inside the white (the open end of an outline between two bubbles): lettering must not run into them
     _lines = None
     if page is not None:
         _nl, _ll, _sl, _ = components_(((page.max(2) < 120) & (layer <= 0.005)).astype(np.uint8), connectivity=8)
         _lines = (np.maximum(_sl[:, 2], _sl[:, 3]) >= 45)
         _lines[0] = False
-        _lines = dilate_(_lines[_ll].astype(np.uint8), np.ones((9, 9), np.uint8)) > 0      # the same margin the painted interior keeps from its outline
+        _lines = dilate_(_lines[_ll].astype(np.uint8), np.ones((9, 9), np.uint8)) > 0  # the same margin the painted interior keeps from its outline
     _mcids: set = set()
     _solid_cache: dict = {}
     if shapes:
@@ -7725,8 +8642,6 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
         cid = int(ids[np.argmax(cnt)])
         b["_ys"], b["_xs"], b["_cid"] = ys, xs, cid
         per.setdefault(cid, []).append(b)
-    # one block whose lines stand in two separate lobes of the white shape (a dark spike of artwork between them) is two pieces of
-    # lettering: each is centred in its own lobe
     def _split_block(b, cid):
         xs_, ys_ = b["_xs"], b["_ys"]
         if len(xs_) < 200:
@@ -7796,28 +8711,23 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
         for b in bl:
             if fixed is not None and fixed[min(max(b["cy"], 0), fixed.shape[0] - 1), min(max(b["cx"], 0), fixed.shape[1] - 1)]:
                 continue
-            # a page number standing in the margin under the panels is not speech
             if b["cy"] > 0.92 * comp.shape[0] and b["h"] < 64 and b["w"] < 115 and ((comp[-1, max(0, b["cx"] - 20):b["cx"] + 20] == cid).any() or page is not None and bool((page[b["cy"] + b["h"]:, max(0, b["cx"] - 10):b["cx"] + 10] > 230).all())):
                 continue
             _alone = None
             if tracing():
                 say("CBLK", "", b["cx"], b["cy"], b["w"], b["h"], "cid", cid, "of", len(bl), "split", bool(b.get("_split")), "own", [round(v) for v in (_own_mid(b, cid, b["cx"], b["cy"]) or ())])
             if len(bl) > 1 and not b.get("_split"):
-                # several blocks on one white shape (bubbles joined through a gap): a block with nothing else in the white space round it is judged like a bubble of its own
                 _om = _own_mid(b, cid, (b["_xs"].min() + b["_xs"].max()) / 2.0, (b["_ys"].min() + b["_ys"].max()) / 2.0)
                 if _om is not None and _om[4] - _om[2] >= 50 and _om[5] - _om[3] >= 50 \
                         and _om[4] - _om[2] <= 3.0 * (b["_xs"].max() - b["_xs"].min()) + 40 and _om[5] - _om[3] <= 6.0 * (b["_ys"].max() - b["_ys"].min()) + 40 \
                         and not any(o is not b and o["_xs"].max() > _om[2] and o["_xs"].min() < _om[4] and o["_ys"].max() > _om[3] and o["_ys"].min() < _om[5] for o in bl):
                     _alone = _om
-            # a block the fitting step already placed gets only a small final correction (never a long move)
             _fitted = skip is not None and bool(skip[min(max(b["cy"], 0), skip.shape[0] - 1), min(max(b["cx"], 0), skip.shape[1] - 1)])
             _tall_only = bool(_fitted and not b.get("_split")) and not os.environ.get("LT_UNGATE")
             _clean = False
             _jag = False
             _big = False
             if _tall_only and cid not in _mcids:
-                # lettering the fitting step placed stays where it put it, unless the bubble-outline model confirms the bubble it sits in,
-                # or the bubble is a plain box / oval holding only this block (no spikes to confuse the middle): then only a clear miss is fixed
                 if len(per.get(cid, [])) != 1 and _alone is None:
                     continue
                 if _alone is not None:
@@ -7834,7 +8744,7 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                         _solid_cache[cid] = 0.0
                 if _solid_cache[cid] < 0.955:
                     if not os.environ.get("LT_NOBIG"):
-                        _big = True          # an irregular bubble: only a clear miss (a long way off the middle) is corrected, never a small nudge
+                        _big = True  # an irregular bubble: only a clear miss (a long way off the middle) is corrected, never a small nudge
                     else:
                         continue
                 else:
@@ -7845,7 +8755,6 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                 if stats is not None:
                     stats["hand"] = stats.get("hand", 0) + 1
                 continue
-            # extent of the real letters: specks of a few pixels (scan dust) must not drag the centre sideways
             _m = np.zeros((int(b["_ys"].max()) - int(b["_ys"].min()) + 1, int(b["_xs"].max()) - int(b["_xs"].min()) + 1), np.uint8)
             _m[b["_ys"] - int(b["_ys"].min()), b["_xs"] - int(b["_xs"].min())] = 1
             _n, _l, _st, _ = components_(dilate_(_m, np.ones((3, 3), np.uint8)), connectivity=8)
@@ -7865,15 +8774,13 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
             if _alone is not None:
                 ccx, ccy = _alone[0], _alone[1]
             elif len(bl) == 1 or b.get("_split"):
-                # one block in the bubble: middle of the roomiest part of the visible bubble
-                m = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)      # the page edge counts as a wall too
+                m = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)  # the page edge counts as a wall too
                 dt = cv2.distanceTransform(m, cv2.DIST_L2, 3)[1:-1, 1:-1]
-                if dt.max() < 26:        # thin strips (table cells, label pills) are not speech bubbles
+                if dt.max() < 26:  # thin strips (table cells, label pills) are not speech bubbles
                     continue
                 ty, tx = nonzero_(dt >= 0.6 * dt.max())
                 ccx, ccy = mean_(tx) + x0, mean_(ty) + y0
                 try:
-                    # what the eye judges: the midpoint between the bubble's left and right edges along the text's own lines, and between its top and bottom edges along the text's own columns
                     _m0 = m[1:-1, 1:-1] > 0
                     _hh, _ww = _m0.shape
                     _cxl, _cyl = int(round(tcx)) - x0, int(round(tcy)) - y0
@@ -7882,12 +8789,9 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                         _r = int(_yy) - y0
                         if not (0 <= _r < _hh and 0 <= _cxl < _ww and _m0[_r, _cxl]):
                             continue
-                        _l = _cxl
-                        while _l > 0 and _m0[_r, _l - 1]:
-                            _l -= 1
-                        _rr = _cxl
-                        while _rr < _ww - 1 and _m0[_r, _rr + 1]:
-                            _rr += 1
+                        _z0, _z1 = np.flatnonzero(~_m0[_r, :_cxl]), np.flatnonzero(~_m0[_r, _cxl:])
+                        _l = int(_z0[-1]) + 1 if len(_z0) else 0
+                        _rr = _cxl + int(_z1[0]) - 1 if len(_z1) else _ww - 1
                         if _rr - _l >= 40:
                             _mids.append((_l + _rr) / 2.0)
                     _midv = []
@@ -7895,12 +8799,9 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                         _c = int(_xx) - x0
                         if not (0 <= _c < _ww and 0 <= _cyl < _hh and _m0[_cyl, _c]):
                             continue
-                        _t = _cyl
-                        while _t > 0 and _m0[_t - 1, _c]:
-                            _t -= 1
-                        _bb = _cyl
-                        while _bb < _hh - 1 and _m0[_bb + 1, _c]:
-                            _bb += 1
+                        _z0, _z1 = np.flatnonzero(~_m0[:_cyl, _c]), np.flatnonzero(~_m0[_cyl:, _c])
+                        _t = int(_z0[-1]) + 1 if len(_z0) else 0
+                        _bb = _cyl + int(_z1[0]) - 1 if len(_z1) else _hh - 1
                         if _bb - _t >= 40:
                             _midv.append((_t + _bb) / 2.0)
                     if len(_mids) >= 5:
@@ -7915,12 +8816,8 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                     fault()
                     pass
             else:
-                # bubbles that touch each other in the colour page form one white shape holding several blocks:
-                # centre sideways only, between the bubble's two sides at the height of this block's lines
                 lefts, rights = [], []
                 cx_i = int(round(tcx))
-                # a white shape made of several bubbles (or a bubble plus an empty neighbour) is cut into its round lobes first, so the
-                # empty neighbour on the far side never drags this block's middle towards it
                 _basin = None
                 try:
                     _mp = cv2.copyMakeBorder(m, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
@@ -7932,7 +8829,7 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                     if _nm > 2:
                         _img3 = cv2.cvtColor((255 - _dt / max(1e-6, _dt.max()) * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
                         _mk32 = np.zeros(_mp.shape, np.int32)
-                        _mk32[_mp == 0] = 1                          # outside the white shape is a wall (label 1); the lobes' cores are the seeds (2, 3, ...)
+                        _mk32[_mp == 0] = 1  # outside the white shape is a wall (label 1); the lobes' cores are the seeds (2, 3, ...)
                         _mk32[_lm > 0] = _lm[_lm > 0] + 1
                         cv2.watershed(_img3, _mk32)
                         _wsl = _mk32[1:-1, 1:-1]
@@ -7967,7 +8864,6 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                     if len(lefts) < 5 or np.median(np.array(rights) - np.array(lefts)) < 60:
                         continue
                     _L, _R = float(np.median(lefts)), float(np.median(rights))
-                    # a neighbouring block at the same height shares this white shape: this block's share ends halfway between them
                     _by0, _by1, _bx0, _bx1 = int(b["_ys"].min()), int(b["_ys"].max()), int(b["_xs"].min()), int(b["_xs"].max())
                     for o in bl:
                         if o is b:
@@ -7983,11 +8879,9 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                 if False not in _res:
                     continue
                 ccx, ccy = _res[False], tcy
-                # only when the round-lobe reading puts the middle clearly elsewhere (an empty neighbouring lobe was pulling the text) does it replace the old one
                 if True in _res and abs(_res[True] - _res[False]) >= 25 and abs(_res[True] - tcx) + 20 <= abs(_res[False] - tcx):
                     ccx = _res[True]
             if b.get("_split"):
-                # the middle of this lobe: between the white shape's outer edge and the dark spike (the gap between the two halves), along this piece's own lines
                 _gm = float(b["_gmid"])
                 _ls, _rs = [], []
                 for _yy in np.unique(b["_ys"])[::2]:
@@ -8007,11 +8901,9 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                     _ls.append(_l)
                     _rs.append(_r)
                 if len(_ls) >= 3:
-                    # balance the two nearest walls (the narrowest point on each side), so a slanted spike edge does not leave one line hugging it
                     ccx = (float(np.percentile(_ls, 90)) + float(np.percentile(_rs, 10))) / 2.0
                 else:
                     ccx = tcx
-                # and the middle of the lobe's height, along this piece's own columns (the white shape can run on well below the lettering)
                 _tops, _bots = [], []
                 _yc = int(round(tcy))
                 for _xx in np.unique(b["_xs"])[::6]:
@@ -8033,14 +8925,13 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                     ccy = tcy
             dx, dy = int(round(ccx - tcx)), int(round(ccy - tcy))
             if dx or dy:
-                # hatching, motion marks, drops and sparkles beside a figure are artwork, not lettering: they are never moved
                 _dts, _lts, _all7, _solid7 = 0, 0, 0, 0
-                _m7 = np.zeros_like(_m)                              # the solid part of the letters: their soft edges can run together
+                _m7 = np.zeros_like(_m)  # the solid part of the letters: their soft edges can run together
                 _sd7 = layer[b["_ys"], b["_xs"]] > 0.55
                 _m7[b["_ys"][_sd7] - int(b["_ys"].min()), b["_xs"][_sd7] - int(b["_xs"].min())] = 1
                 _n7, _l7, _s7, _ = components_(_m7, connectivity=8)
 
-                def _slim7(q):                                    # length to width along its own direction: a hatching stroke is a slim slanted bar
+                def _slim7(q):  # length to width along its own direction: a hatching stroke is a slim slanted bar
                     _r7 = cv2.minAreaRect(np.argwhere(q)[:, ::-1].astype(np.float32))[1]
                     return (max(_r7) + 1.0) / (min(_r7) + 1.0)
                 for _i7 in range(1, _n7):
@@ -8058,13 +8949,12 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                     if tracing():
                         say("NOTLET", "", b["cx"], b["cy"], _lts, _dts, _all7, dx, dy)
                     continue
-                # words standing free on a tinted panel (no bubble round them) keep their place beside the figure
                 _open = False
                 if page is not None:
                     _cm8 = (comp[y0:y1, x0:x1] == cid).astype(np.uint8)
                     _dk8 = dilate_((page[y0:y1, x0:x1].max(2) < 130).astype(np.uint8), np.ones((17, 17), np.uint8)) > 0
                     _rim8 = (_cm8 > 0) & (erode_(cv2.copyMakeBorder(_cm8, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), np.ones((3, 3), np.uint8))[1:-1, 1:-1] == 0)
-                    _open = bool(_rim8.any()) and float(mean_(_dk8[_rim8])) < 0.6           # no drawn outline round it
+                    _open = bool(_rim8.any()) and float(mean_(_dk8[_rim8])) < 0.6  # no drawn outline round it
                 if page is not None and (_open or b.get("_split") or sum_((comp == cid)) > 5.0 * b["w"] * b["h"] or _solid7 < max(4, 0.5 * _all7)):
                     _pg = page[max(0, b["cy"] - b["h"] // 2):b["cy"] + b["h"] // 2, max(0, b["cx"] - b["w"] // 2):b["cx"] + b["w"] // 2]
                     if _pg.size and np.percentile(_pg.min(2), 70) < 252:
@@ -8072,15 +8962,14 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                             say("TINT", "", b["cx"], b["cy"], "area %.1f" % (sum_((comp == cid)) / (b["w"] * b["h"])), _solid7, _all7)
                         continue
             if _tall_only:
-                # placed by the fitting step: only a clear miss (a long way off the middle of the confirmed bubble) is corrected
                 _th = (30 if _jag else 12) if _clean else 8
                 if _big:
                     _th = int(os.environ.get("LT_BIGTH", "14"))
             if _big or (_alone is not None and not _clean):
-                    if len(_keep) < 2:            # lettering is several separate letters; a lone stroke or a smear is not
+                    if len(_keep) < 2:  # lettering is several separate letters; a lone stroke or a smear is not
                         continue
                     _nlt = 0; _ndt = 0
-                    for _i6 in _keep:             # real letters have height and body; motion marks, scratches and dust drawn beside a figure do not
+                    for _i6 in _keep:  # real letters have height and body; motion marks, scratches and dust drawn beside a figure do not
                         _w6, _h6, _a6 = int(_st[_i6][2]), int(_st[_i6][3]), int(_st[_i6][4])
                         _d6 = float(cv2.distanceTransform(np.pad((_lk6[_st[_i6][1]:_st[_i6][1] + _h6, _st[_i6][0]:_st[_i6][0] + _w6] == _i6).astype(np.uint8), 1), cv2.DIST_L2, 3).max())
                         if _h6 >= 16 and _w6 >= 7 and _a6 >= 110 and _d6 >= 2.9:
@@ -8105,7 +8994,6 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                 _cap = 90
             dx, dy = max(-_cap, min(_cap, dx)), max(-_cap, min(_cap, dy))
             if (dx or dy) and not b.get("_split"):
-                # the fitting step already gave this lettering its room: only accept a correction that leaves it as far from the outline as it was
                 try:
                     _mw = comp[y0:y1, x0:x1] == cid
                     if _lines is not None:
@@ -8120,13 +9008,10 @@ def auto_centre_nudges(layer: np.ndarray, covered: np.ndarray, hand: list, max_s
                         _Y, _X = _yy + ddy, _xx + ddx
                         _ok = (_Y >= 0) & (_Y < _dtc.shape[0]) & (_X >= 0) & (_X < _dtc.shape[1])
                         _v = np.where(_ok, _dtc[_Y.clip(0, _dtc.shape[0] - 1), _X.clip(0, _dtc.shape[1] - 1)], 0.0)
-                        # one letter touching a line is a miss even when the rest of the block stands free
                         _touch[(ddx, ddy)] = float(np.percentile(_v, 0.15))
                         return float(np.percentile(_v, 1))
                     _c0 = _clr(0, 0)
                     _room = float(os.environ.get("LT_ROOM", "10"))
-                    # As close to the middle as it gets while the lettering stays as far from the outline as before, or still has a comfortable gap to it (spikes at one end
-                    # of a bubble leave the most room there, which is not where the eye expects the lettering). A bubble leans: at every height the sideways middle is looked up afresh.
                     _need = min(_c0 - (5.0 if _jag else 1.0), _room)
                     _tdx, _tdy, _bestq = 0, 0, float(abs(dx) + abs(dy))
                     for _sy in sorted({int(round(dy * _f / 16.0)) for _f in range(16, -1, -1)}, key=lambda v: abs(v - dy)):
@@ -8181,7 +9066,7 @@ def psd_match(base: np.ndarray, layer: np.ndarray, final: np.ndarray):
     f = final.astype(np.int16)
     grey = (max3(f) - min3(f)) <= 12
     white = min3(base) >= 250
-    ink = zone & grey & white                                      # new black lettering on white paper
+    ink = zone & grey & white  # new black lettering on white paper
     rest = zone & ~ink
     base = base.copy()
     base[rest] = final[rest]
@@ -8211,11 +9096,10 @@ def write_psd(path, base_bgr: np.ndarray, layer: np.ndarray, moves=None, origina
         lay.visible = False
         psd.append(lay)
     psd.append(PixelLayer.frompil(rgb(base_bgr), psd, "Colour page (bubbles cleaned, no English text)", 0, 0, compression=comp))
-    rgba = np.zeros((H, W, 4), np.uint8)                        # all the English lettering on ONE layer (black, see-through everywhere else)
+    rgba = np.zeros((H, W, 4), np.uint8)  # all the English lettering on ONE layer (black, see-through everywhere else)
     rgba[..., 3] = (np.clip(layer, 0, 1) * 255 + 0.5).astype(np.uint8)
     psd.append(PixelLayer.frompil(Image.fromarray(rgba, "RGBA"), psd, "English text", 0, 0, compression=comp))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    # the finished picture that every viewer shows (and "Flatten" reads): written here, because psd-tools leaves it plain white when its optional extras are not installed
     if not moves:
         flat = (base_bgr.astype(np.float32) * (1.0 - np.clip(layer, 0, 1)[..., None]) + 0.5).astype(np.uint8)
         try:
@@ -8282,7 +9166,7 @@ def flatten_psd(path) -> np.ndarray:
         im = im.convert("RGB")
         if any(lo != hi for lo, hi in im.getextrema()):
             return cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
-    got = _flatten_layers(psd)                                   # no finished picture inside (or a blank one): build it from the layers
+    got = _flatten_layers(psd)  # no finished picture inside (or a blank one): build it from the layers
     if got is None:
         try:
             got = cv2.cvtColor(np.asarray(psd.composite(force=True).convert("RGB")), cv2.COLOR_RGB2BGR)
@@ -8304,8 +9188,8 @@ def _flatten_one(job):
             tmp.write_bytes(jpeg_bytes(flatten_psd(src), colour or None))
         else:
             import shutil
-            shutil.copyfile(src, tmp)                            # black-and-white pages and other ready pages: copied as they are
-        os.replace(tmp, dst)                                     # an older copy is only replaced once the new one is complete
+            shutil.copyfile(src, tmp)  # black-and-white pages and other ready pages: copied as they are
+        os.replace(tmp, dst)  # an older copy is only replaced once the new one is complete
         return p, ""
     except Exception as e:  # noqa: BLE001
         fault()
@@ -8399,7 +9283,7 @@ def _analyse_bubbles(C: np.ndarray, *, white_thr=244, inset=3, min_hole=0.004, m
     wm = _white(C, white_thr)
     k = np.ones((2 * inset + 1, 2 * inset + 1), np.uint8)
     for bx_, by_, crop_, carea, farea in _bubble_candidates(C, white_thr, packed=True)._it:
-        wx_, wy_ = max(0, bx_ - 8) & ~1, max(0, by_ - 8) & ~1                                            # everything below happens in this bubble's own part of the page
+        wx_, wy_ = max(0, bx_ - 8) & ~1, max(0, by_ - 8) & ~1  # everything below happens in this bubble's own part of the page
         win = (slice(wy_, min(H, by_ + crop_.shape[0] + 8)), slice(wx_, min(W, bx_ + crop_.shape[1] + 8)))
         full = np.zeros((win[0].stop - wy_, win[1].stop - wx_), np.uint8)
         full[by_ - wy_:by_ - wy_ + crop_.shape[0], bx_ - wx_:bx_ - wx_ + crop_.shape[1]] = crop_
@@ -8413,7 +9297,7 @@ def _analyse_bubbles(C: np.ndarray, *, white_thr=244, inset=3, min_hole=0.004, m
         ring = (dilate_(full, np.ones((9, 9), np.uint8)) > 0) & (full == 0)
         ring_dark = float(mean_((gc[win][ring] < 120))) if ring.any() else 0.0
         if ring.any() and ring_dark < 0.5:
-            continue                                    # no dark outline: a cloud / white artwork, not a bubble
+            continue  # no dark outline: a cloud / white artwork, not a bubble
         ys, xs = nonzero_(full)
         bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
         h = ratio <= max_hole
@@ -8422,12 +9306,10 @@ def _analyse_bubbles(C: np.ndarray, *, white_thr=244, inset=3, min_hole=0.004, m
             areas = st[1:, cv2.CC_STAT_AREA]
             ok = areas >= 4
             if sum_(ok) < 3:
-                h = False                               # a pupil, a highlight, a lone mark: not clearly lettering
+                h = False  # a pupil, a highlight, a lone mark: not clearly lettering
             else:
                 areas_ok = areas[ok]
                 big = st[1:][int(np.argmax(areas))]
-                # Dialogue = many small separate marks. One dominant shape or a long stroke is either a drawing or
-                # thick joined-up SFX lettering; accept those only if clearly lettering-like.
                 dominant = areas_ok.max() > 0.5 * sum_(areas_ok) or max(big[cv2.CC_STAT_WIDTH], big[cv2.CC_STAT_HEIGHT]) > 0.5 * max(bw, bh)
                 if dominant:
                     dt = cv2.distanceTransform(holes.astype(np.uint8), cv2.DIST_L2, 3)
@@ -8440,9 +9322,6 @@ def _analyse_bubbles(C: np.ndarray, *, white_thr=244, inset=3, min_hole=0.004, m
                "bbox": (int(xs.min()) + wx_, int(ys.min()) + wy_, bw, bh)}
 
 
-# --------------------------------------------------------------------------- #
-# Look-only AI check: "is there still lettering inside this bubble?"  The AI never edits a pixel.
-# --------------------------------------------------------------------------- #
 def crop_for_ai(C: np.ndarray, bbox, pad=6) -> np.ndarray:
     x, y, w, h = bbox
     H, W = C.shape[:2]
@@ -8547,7 +9426,7 @@ def clean_bubbles(C: np.ndarray, *, white_thr=244, inset=3, min_hole=0.004, max_
         if not wipe:
             continue
         full, holes, inner, win = it["full"], it["holes"], it["inner"], it["win"]
-        if float(it["ratio"]) >= 0.28:                       # a 'bubble' that is mostly ink with a ragged outline is white outlined lettering lying on artwork, not a bubble: left for you
+        if float(it["ratio"]) >= 0.28:  # a 'bubble' that is mostly ink with a ragged outline is white outlined lettering lying on artwork, not a bubble: left for you
             _cs, _ = cv2.findContours((full > 0).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             if _cs:
                 _c0 = max(_cs, key=cv2.contourArea)
@@ -8570,7 +9449,7 @@ def _retypeset_panel(out, base_out, text_layer, ge, alpha, ink_hard, lab_ink, st
     font = _font_path(rt.get("font"))
     if not font:
         return 0
-    big = dilate_((cov_here & ~(pills | (dilate_(pills.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0))).astype(np.uint8), np.ones((31, 31), np.uint8)) > 0      # the big speech box stays as it is
+    big = dilate_((cov_here & ~(pills | (dilate_(pills.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0))).astype(np.uint8), np.ones((31, 31), np.uint8)) > 0  # the big speech box stays as it is
     ink = (alpha > 0.3) & inside & ~big
     ids = np.unique(lab_ink[ink & ink_hard])
     bad = [i for i in ids if i > 0 and st_ink[i, cv2.CC_STAT_AREA] >= 12000]
@@ -8597,14 +9476,14 @@ def _retypeset_panel(out, base_out, text_layer, ge, alpha, ink_hard, lab_ink, st
         cx, cy = cen[i]
         cx0, cy0, cw_, chh = (int(v) for v in st[i, :4])
         best, bi = 0.0, -1
-        for k, bx in enumerate(boxes):                      # the box that holds most of this piece of ink
+        for k, bx in enumerate(boxes):  # the box that holds most of this piece of ink
             ow = min(cx0 + cw_, bx[2]) - max(cx0, bx[0]); oh = min(cy0 + chh, bx[3]) - max(cy0, bx[1])
             if ow > 0 and oh > 0:
                 fr = ow * oh / float(max(1, cw_ * chh)) - 1e-9 * (bx[2] - bx[0]) * (bx[3] - bx[1])
                 if fr > best:
                     best, bi = fr, k
         if bi < 0 or best < 0.5:
-            return 0                                          # some English ink has no text assigned: do not guess
+            return 0  # some English ink has no text assigned: do not guess
         groups[bi].append(i)
     fonts = {"text": font, "num": font}
     if not rt.get("font") and rt.get("auto_font", True):
@@ -8615,7 +9494,7 @@ def _retypeset_panel(out, base_out, text_layer, ge, alpha, ink_hard, lab_ink, st
             gx0 = int(min(st[i, 0] for i in grp)); gy0 = int(min(st[i, 1] for i in grp))
             gx1 = int(max(st[i, 0] + st[i, 2] for i in grp)); gy1 = int(max(st[i, 1] + st[i, 3] for i in grp))
             tgt = np.isin(lab[gy0:gy1, gx0:gx1], grp)
-            if sum_(tgt) > 40:                         # figures / signs are often a different face from the words
+            if sum_(tgt) > 40:  # figures / signs are often a different face from the words
                 samples["text" if re.search(r"[A-Za-z]", bx[4]) else "num"].append((bx[4], tgt))
         cp = Path(rt["cache_path"])
         for kind, smp in samples.items():
@@ -8655,7 +9534,7 @@ def _retypeset_panel(out, base_out, text_layer, ge, alpha, ink_hard, lab_ink, st
         gx0 = min(st[i, 0] for i in grp); gy0 = min(st[i, 1] for i in grp)
         gx1 = max(st[i, 0] + st[i, 2] for i in grp); gy1 = max(st[i, 1] + st[i, 3] for i in grp)
         ff = fonts["text" if re.search(r"[A-Za-z]", bx[4]) else "num"]
-        if ff is None:                                         # no good font: keep the scan's own letters for this line
+        if ff is None:  # no good font: keep the scan's own letters for this line
             gm = dilate_(np.isin(lab[gy0:gy1, gx0:gx1], grp).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
             m = np.where(gm & ~big[gy0:gy1, gx0:gx1], alpha[gy0:gy1, gx0:gx1], 0.0).astype(np.float32)
         else:
@@ -8669,7 +9548,7 @@ def _retypeset_panel(out, base_out, text_layer, ge, alpha, ink_hard, lab_ink, st
     col = c0.astype(np.float32)[None, :]
     wipe = pills | ((dilate_(pills.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) & closed & ~big) | (zone & (dilate_(ink.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0))
     core = dilate_((cov_here & ~(pills | (dilate_(pills.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0))).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    wipe |= closed & ~core & (min3(out) >= 246)            # any white scrap still lying on the panel
+    wipe |= closed & ~core & (min3(out) >= 246)  # any white scrap still lying on the panel
     for tgt in (out, base_out):
         if tgt is not None:
             tgt[wipe] = c0.astype(np.uint8)
@@ -8727,7 +9606,7 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
             bw, bh = int(_xx.max()) - x0 + 1, int(_yy.max()) - y0 + 1
             m = _mk[y0:y0 + bh, x0:x0 + bw].astype(np.uint8)
             if mean_((np.abs(out[_mk].astype(np.int16) - C[_mk].astype(np.int16)).max(axis=1) > 12)) > 0.02:
-                continue                                  # something has already been drawn here
+                continue  # something has already been drawn here
         else:
             bw, bh, ar = int(st[i, cv2.CC_STAT_WIDTH]), int(st[i, cv2.CC_STAT_HEIGHT]), int(st[i, cv2.CC_STAT_AREA])
             if ar < 6000 or ar > 400000 or min(bw, bh) < 70:
@@ -8737,15 +9616,14 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
                 continue
             m = (lab[y0:y0 + bh, x0:x0 + bw] == i).astype(np.uint8)
             _cf, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-            cv2.drawContours(m, _cf, -1, 1, -1)                       # old lettering still inside the oval leaves holes in its white: the oval is the whole shape
+            cv2.drawContours(m, _cf, -1, 1, -1)  # old lettering still inside the oval leaves holes in its white: the oval is the whole shape
             ar = int(sum_(m))
-            if ar < 0.62 * bw * bh or ar > 0.84 * bw * bh:           # an ellipse fills pi/4 = 0.785 of its box; a rectangle 1.0
+            if ar < 0.62 * bw * bh or ar > 0.84 * bw * bh:  # an ellipse fills pi/4 = 0.785 of its box; a rectangle 1.0
                 continue
             cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             cnt = max(cs, key=cv2.contourArea)
             if cv2.contourArea(cnt) / max(1.0, cv2.contourArea(cv2.convexHull(cnt))) < 0.93:
                 continue
-            # the rim of a soft-edged oval is hatching: its raw white outline is very jagged (long spikes), a plain bubble's is smooth
             raw = (wh0[y0:y0 + bh, x0:x0 + bw] & dilate_(m, np.ones((9, 9), np.uint8))).astype(np.uint8)
             rc, _ = cv2.findContours(raw, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
             if not rc:
@@ -8762,15 +9640,14 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
         sub = (slice(ya, yb), slice(xa, xb))
         if not _tint:
             ring45 = (dilate_(full, np.ones((61, 61), np.uint8)) > 0) & (dilate_(full, np.ones((5, 5), np.uint8)) == 0)
-            dark = max(float(mean_((g[ring] < 100))), float(mean_((g[ring45] < 100))) * 0.8)       # a long hatched rim is only dark further out
+            dark = max(float(mean_((g[ring] < 100))), float(mean_((g[ring45] < 100))) * 0.8)  # a long hatched rim is only dark further out
             if dark < 0.08:
                 continue
-            # the rim must be hatching (many dark/light alternations), not a plain outline or a dark panel
             sp = ring & (g >= 100)
             if float(mean_((g[ring] >= 235))) < 0.04:
                 continue
             r9 = (dilate_(full, np.ones((9, 9), np.uint8)) > 0) & (full == 0)
-            if float(mean_((g[r9] < 120))) >= 0.5:          # a crisp dark outline: the ordinary bubble pass owns it
+            if float(mean_((g[r9] < 120))) >= 0.5:  # a crisp dark outline: the ordinary bubble pass owns it
                 continue
         if protect is not None and protect[sub][full > 0].any():
             continue
@@ -8784,11 +9661,10 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
         e_ink = ink_hard[sub]
         if float(mean_((ge[sub][core_hi] >= 190))) < 0.55:
             continue
-        # lettering = thick ink pieces in and just round the oval (the English hatching is thin spikes at its rim)
         _slim = min(bw, bh) < 90
         clip = dilate_(full, np.ones((2 * r + 1, 2 * r + 1), np.uint8) if not _slim else np.ones((2 * int(0.25 * bh) + 1, 2 * r + 1), np.uint8)) > 0
         _eint = _english_interior(ge[sub], full) if _tint else None
-        ink_c = (e_ink & clip).astype(np.uint8) if not _tint else (e_ink & _eint).astype(np.uint8)       # a pale-tint bubble: keep the English page's ink whole, so a piece of its outline (which runs on outside the shape) can be told from a letter
+        ink_c = (e_ink & clip).astype(np.uint8) if not _tint else (e_ink & _eint).astype(np.uint8)  # a pale-tint bubble: keep the English page's ink whole, so a piece of its outline (which runs on outside the shape) can be told from a letter
         nn, ll, ss, _ = components_(ink_c, connectivity=8)
         dist_in = cv2.distanceTransform(np.pad(full, 1), cv2.DIST_L2, 3)[1:-1, 1:-1]
         tm = np.zeros(full.shape, bool)
@@ -8805,20 +9681,20 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
             if dtm < (1.4 if not _slim else 1.1):
                 continue
             ccy, ccx = yk + hh // 2, xk + ww // 2
-            if float(dist_in[min(ccy, full.shape[0] - 1), min(ccx, full.shape[1] - 1)]) < 2.0 * r:       # near the rim: a letter stands free on white paper, a scrap of hatching does not
+            if float(dist_in[min(ccy, full.shape[0] - 1), min(ccx, full.shape[1] - 1)]) < 2.0 * r:  # near the rim: a letter stands free on white paper, a scrap of hatching does not
                 _ys4 = slice(max(0, yk - 7), yk + hh + 7); _xs4 = slice(max(0, xk - 7), xk + ww + 7)
                 _cm4 = (ll[_ys4, _xs4] == k).astype(np.uint8)
                 _rg4 = (dilate_(_cm4, np.ones((11, 11), np.uint8)) > 0) & (dilate_(_cm4, np.ones((5, 5), np.uint8)) == 0) & (ll[_ys4, _xs4] == 0)
                 _wf4 = float(mean_((ge[sub][_ys4, _xs4][_rg4] >= 200))) if _rg4.any() else 1.0
                 if tracing():
                     say("  RIMC", xk + xa, yk + ya, a_, round(_wf4, 2))
-                if _wf4 < 0.6 and min(bw, bh) < 90:       # a very narrow oval: the lettering runs over the hatching on its own thin white edge
+                if _wf4 < 0.6 and min(bw, bh) < 90:  # a very narrow oval: the lettering runs over the hatching on its own thin white edge
                     _rg4 = (dilate_(_cm4, np.ones((7, 7), np.uint8)) > 0) & (dilate_(_cm4, np.ones((3, 3), np.uint8)) == 0) & (ll[_ys4, _xs4] == 0)
                     _wf4 = float(mean_((ge[sub][_ys4, _xs4][_rg4] >= 170))) if _rg4.any() else 1.0
                 if _wf4 < 0.6:
                     continue
             di = float(dist_in[min(ccy, full.shape[0] - 1), min(ccx, full.shape[1] - 1)])
-            if di < 0.9 * r and not _tint and not _slim:                # a piece that sits on the rim: only a solid letter-sized one is lettering, a spike is not
+            if di < 0.9 * r and not _tint and not _slim:  # a piece that sits on the rim: only a solid letter-sized one is lettering, a spike is not
                 if dtm < 1.9 and (max(hh, ww) >= 2.2 * min(hh, ww) or (a_ < 60 and max(hh, ww) >= 1.5 * min(hh, ww))):
                     continue
                 if di < 0.2 * r and dtm < 2.4:
@@ -8832,7 +9708,7 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
         pbx, pby = tb[2] - tb[0] + 1, tb[3] - tb[1] + 1
         if pbx < 0.12 * bw or pby < 0.06 * bh:
             continue
-        soft = ((ge[sub] < 175) & (clip if not _tint else _eint)).astype(np.uint8)       # thin strokes (an I, a stop) are only mid-grey on the scan, so they are found with a softer cut
+        soft = ((ge[sub] < 175) & (clip if not _tint else _eint)).astype(np.uint8)  # thin strokes (an I, a stop) are only mid-grey on the scan, so they are found with a softer cut
         n2, l2, s2, _ = components_(soft, connectivity=8)
         grown_t = dilate_(tm.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         for k in range(1, n2):
@@ -8842,7 +9718,7 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
             wk, hk = int(s2[k, cv2.CC_STAT_WIDTH]), int(s2[k, cv2.CC_STAT_HEIGHT])
             cxk = s2[k, cv2.CC_STAT_LEFT] + wk / 2.0; cyk = s2[k, cv2.CC_STAT_TOP] + hk / 2.0
             _tol = 24 if _tint else 6
-            if not _tint and a_ >= 12 and max(wk, hk) <= 1.6 * min(wk, hk) and a_ >= 0.6 * wk * hk and max(wk, hk) <= 16:      # a dot of "..." or a comma's dot on its own line: solid, round, standing free
+            if not _tint and a_ >= 12 and max(wk, hk) <= 1.6 * min(wk, hk) and a_ >= 0.6 * wk * hk and max(wk, hk) <= 16:  # a dot of "..." or a comma's dot on its own line: solid, round, standing free
                 _sx5, _sy5 = int(s2[k, cv2.CC_STAT_LEFT]), int(s2[k, cv2.CC_STAT_TOP])
                 _bx5 = ge[sub][max(0, _sy5 - 5):_sy5 + hk + 5, max(0, _sx5 - 5):_sx5 + wk + 5]
                 if float(mean_((_bx5 >= 200))) >= 0.45 and int(ge[sub][_sy5:_sy5 + hk, _sx5:_sx5 + wk].min()) < 90:
@@ -8854,7 +9730,7 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
             if not _tint and not _slim and float(dist_in[int(min(cyk, full.shape[0] - 1)), int(min(cxk, full.shape[1] - 1))]) < 0.25 * r:
                 continue
             tm |= l2 == k
-        if not _tint:                                             # the mark that closes a line (! , .) often stands right at the hatching: thin, but free, and set close behind the last letter
+        if not _tint:  # the mark that closes a line (! , .) often stands right at the hatching: thin, but free, and set close behind the last letter
             _nt6, _lt6, _st6, _ = components_(tm.astype(np.uint8), connectivity=8)
             _big6 = [_j for _j in range(1, _nt6) if _st6[_j, 4] >= 45 and _st6[_j, 3] >= 9]
             if len(_big6) >= 4:
@@ -8870,13 +9746,13 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
                     _r6 = (dilate_(_c6, np.ones((7, 7), np.uint8)) > 0) & (dilate_(_c6, np.ones((3, 3), np.uint8)) == 0)
                     if not _r6.any() or float(mean_((ge[sub][_q6][_r6] >= 190))) < 0.8 or float(cv2.distanceTransform(np.pad(_c6, 1), cv2.DIST_L2, 3).max()) < 1.3:
                         continue
-                    for _k6 in _big6:                             # close behind a letter of the same row that has nothing else behind it
+                    for _k6 in _big6:  # close behind a letter of the same row that has nothing else behind it
                         _lx6, _ly6, _lw6, _lh = [int(v) for v in _st6[_k6][:4]]
                         if _lh >= 0.7 * _mh6 and -0.15 * _mh6 <= _x6 - _lx6 - _lw6 <= 0.45 * _mh6 and _y6 + _h6 >= _ly6 + 0.5 * _lh and _y6 >= _ly6 - 0.2 * _mh6 and _y6 + _h6 <= _ly6 + 1.35 * _lh \
                                 and not any(_st6[_o6, 0] >= _x6 + _w6 / 2 and _st6[_o6, 0] <= _x6 + _w6 + 2.0 * _mh6 and abs(_st6[_o6, 1] - _ly6) < 0.6 * _mh6 for _o6 in _big6 if _o6 != _k6):
                             _add6.append(_j)
                             break
-                for _j in list(_add6):                            # the point of the exclamation mark
+                for _j in list(_add6):  # the point of the exclamation mark
                     _x6, _y6, _w6, _h6 = [int(v) for v in _sh6[_j][:4]]
                     for _o6 in range(1, _nh6):
                         if _o6 not in _add6 and 5 <= _sh6[_o6, 4] <= 0.12 * _mh6 * _mh6 and 0 <= _sh6[_o6, 1] - _y6 - _h6 + 1 <= 0.4 * _mh6 and abs(_sh6[_o6, 0] + _sh6[_o6, 2] / 2 - _x6 - _w6 / 2) <= 0.5 * _mh6:
@@ -8886,7 +9762,6 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
                     if tracing():
                         say("ENDMARK", "", [(int(_sh6[_j, 0]) + xa, int(_sh6[_j, 1]) + ya, *_sh6[_j, 2:5].tolist()) for _j in _add6])
         if not _tint:
-            # a letter that touches the hatching is one piece with it in the scan: cut it free along the English oval's own white shape
             try:
                 _we = ((ge[sub] >= 200) | (dilate_(tm.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0)).astype(np.uint8)
                 _we = morph_(_we, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
@@ -8904,7 +9779,7 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
                     _nr, _lr, _sr, _ = components_(_rem, connectivity=8)
                     for _j in range(1, _nr):
                         _rx, _ry, _rw, _rh, _ra = [int(v) for v in _sr[_j]]
-                        if _ra >= 25 and _rh < 0.8 * _mh4 and _rw < 1.3 * _mh4 and _ra >= 0.3 * _rw * _rh:      # the other half of a letter cut in two by a pale spot in the scan
+                        if _ra >= 25 and _rh < 0.8 * _mh4 and _rw < 1.3 * _mh4 and _ra >= 0.3 * _rw * _rh:  # the other half of a letter cut in two by a pale spot in the scan
                             _hy0, _hy1 = max(0, _ry - int(0.7 * _mh4)), _ry + _rh + int(0.7 * _mh4)
                             _hp = tm[_hy0:_hy1, _rx:_rx + _rw]
                             _nl4, _ll4, _sl4, _ = components_(tm[max(0, _ry - 40):_ry + _rh + 40, max(0, _rx - 40):_rx + _rw + 40].astype(np.uint8), connectivity=8)
@@ -8926,7 +9801,6 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
                         _pc = (_lr[_ry:_ry + _rh, _rx:_rx + _rw] == _j).astype(np.uint8)
                         if float(cv2.distanceTransform(np.pad(_pc, 1), cv2.DIST_L2, 3).max()) < 1.9:
                             continue
-                        # its own line of text must reach it: a neighbouring letter within a letter's width on the same row
                         _nbx = tm[max(0, _ry):_ry + _rh, max(0, _rx - int(0.9 * _mh4)):_rx + _rw + int(0.9 * _mh4)]
                         if int(sum_(_nbx)) < 0.1 * _mh4 * _mh4:
                             continue
@@ -8937,17 +9811,15 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
                 fault()
                 if tracing():
                     say("  FREEERR", _e)
-        # a scrap of hatching that stands apart from the lettering is not lettering: keep the main group(s) only
         _ng, _lg = labels_(dilate_(tm.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))), connectivity=8)
         if _ng > 2:
             _szg = np.bincount(_lg[tm], minlength=_ng).astype(float); _szg[0] = 0
             for _g in range(1, _ng):
                 if _szg[_g] < 0.12 * _szg.max():
                     _gy, _gx = nonzero_(tm & (_lg == _g))
-                    if float(np.median(dist_in[_gy, _gx])) < 3.0 * r:            # ... and it hugs the rim (a "..." in the middle stays)
+                    if float(np.median(dist_in[_gy, _gx])) < 3.0 * r:  # ... and it hugs the rim (a "..." in the middle stays)
                         tm[_gy, _gx] = False
         a0 = alpha[sub].astype(np.float32) * (dilate_(tm.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
-        # fit: the colour oval's white is usually a little smaller than the English one (wider hatching), so the lettering is centred in the room there is and shrunk if it must be
         region = erode_(full, np.ones((3, 3), np.uint8)) > 0
         dilw = dilate_(tm.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
 
@@ -8976,12 +9848,12 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
                 best = (lost, cand)
             if lost <= 0.004:
                 break
-        if best[0] > 0.004 and not dry and not _tint:              # letters would still be cut at the hatching: allow less margin and a little smaller, rather than lose any of them
+        if best[0] > 0.004 and not dry and not _tint:  # letters would still be cut at the hatching: allow less margin and a little smaller, rather than lose any of them
             _nt8, _lt8, _st8, _ = components_(tm.astype(np.uint8), connectivity=8)
             if tracing():
                 say("  PIECES", "", [(_st8[_j].tolist(), round(float(np.median(dist_in[_lt8 == _j])), 1)) for _j in range(1, _nt8)][:60])
             _mh8 = float(np.median([_st8[_j, 3] for _j in range(1, _nt8) if _st8[_j, 4] >= 45] or [18]))
-            _bad8 = [_j for _j in range(1, _nt8) if _st8[_j, 2] > 3.2 * _mh8 or (float(np.median(dist_in[_lt8 == _j])) < 1.0 and _st8[_j, 3] < 0.6 * _mh8 and not (_st8[_j, 4] <= 24 and max(_st8[_j, 2], _st8[_j, 3]) <= 7))]      # a stretch of outline or a scrap of hatching, not lettering
+            _bad8 = [_j for _j in range(1, _nt8) if _st8[_j, 2] > 3.2 * _mh8 or (float(np.median(dist_in[_lt8 == _j])) < 1.0 and _st8[_j, 3] < 0.6 * _mh8 and not (_st8[_j, 4] <= 24 and max(_st8[_j, 2], _st8[_j, 3]) <= 7))]  # a stretch of outline or a scrap of hatching, not lettering
             if _bad8:
                 tm = tm & ~np.isin(_lt8, _bad8)
                 a0 = alpha[sub].astype(np.float32) * (dilate_(tm.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
@@ -9017,7 +9889,6 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
         a = best[1]
         if os.environ.get("LT_DBGB"):
             print("  fit", (x0, y0, bw, bh), "lost", round(best[0], 4), "seeds", nseed, "tm", (tb[0] + xa, tb[1] + ya, pbx, pby))
-        # whatever still falls outside the oval's white is not drawn (it would land on the hatching)
         if dry:
             fm = np.zeros(gc.shape, bool); fm[sub] = full > 0
             found.append(fm)
@@ -9026,7 +9897,7 @@ def burst_bubbles(out, C, ge, gc, ink_hard, alpha, st_ink, lab_ink, n_lab, prote
         region = erode_(full, np.ones((3, 3), np.uint8)) > 0
         fill = np.asarray(_fillc, np.float32) if _fillc is not None else np.median(C[sub][(full > 0)], axis=0)
         cur = out[sub]
-        if _tint:                                              # only the plain inside is repainted; the band next to the outline keeps the page's own pixels
+        if _tint:  # only the plain inside is repainted; the band next to the outline keeps the page's own pixels
             _core = erode_(full, np.ones((9, 9), np.uint8)) > 0
             _pure = _core & (max3(np.abs(C[sub].astype(np.int16) - fill.astype(np.int16))) <= 24)
             _band = region & ~_pure
@@ -9058,7 +9929,6 @@ def dark_bubbles(out, C, ge, gc, skip_mask=None):
         ya, yb, xa, xb = max(0, y - pad), min(H, y + h + pad), max(0, x - pad), min(W, x + w + pad)
         sub = (slice(ya, yb), slice(xa, xb))
         g = ge[sub]
-        # the English shape (a black bubble): filled, with light letters inside it
         efull = (lab[sub] == i).astype(np.uint8)
         cs2, _ = cv2.findContours(efull, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         ecn = max(cs2, key=cv2.contourArea)
@@ -9089,11 +9959,10 @@ def dark_bubbles(out, C, ge, gc, skip_mask=None):
         _hole_ratio = float(sum_(_fill)) / max(1.0, float(sum_(let)))
         print('HOLERATIO', (x, y, w, h), round(_hole_ratio, 2)) if os.environ.get('LT_DBGB') else None
         if _hole_ratio > 1.3:
-            continue                                                   # light OUTLINES round black lettering (black letters inside white halos): another pass copies those as they are
+            continue  # light OUTLINES round black lettering (black letters inside white halos): another pass copies those as they are
         print('SOLID', (x, y, w, h), round(_sol, 2)) if os.environ.get('LT_DBGB') else None
         if _sol < 2.4:
-            continue                                                   # thin light strokes are the white outline round black lettering, not white lettering
-        # the colour page: one flat dark colour over (most of) the same shape
+            continue  # thin light strokes are the white outline round black lettering, not white lettering
         Cs = C[sub]
         core = erode_(efull, np.ones((25, 25), np.uint8)) > 0
         if sum_(core) < 400:
@@ -9103,7 +9972,7 @@ def dark_bubbles(out, C, ge, gc, skip_mask=None):
             continue
         near = (max3(cv2.absdiff(Cs, med)) <= 16).astype(np.uint8)
         if float(mean_(near[core])) < 0.9:
-            continue                                                   # not flat: artwork
+            continue  # not flat: artwork
         near = morph_(near, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
         nn, ln, sn, _ = components_(near, connectivity=4)
         ids = np.unique(ln[core]); ids = ids[ids > 0]
@@ -9122,19 +9991,19 @@ def dark_bubbles(out, C, ge, gc, skip_mask=None):
         _dk_ol = float(mean_((gc[sub][_ol] < 60)))
         print('OUTLINE', (x, y, w, h), round(_dk_ol, 2)) if os.environ.get('LT_DBGB') else None
         if _dk_ol < 0.45:
-            continue                                                   # a speech bubble has a dark outline round it
+            continue  # a speech bubble has a dark outline round it
         _ring = (dilate_(full, np.ones((19, 19), np.uint8)) > 0) & ~(dilate_(full, np.ones((5, 5), np.uint8)) > 0)
         if float(mean_((np.abs(Cs[_ring].astype(np.int16) - med.astype(np.int16)).max(axis=1) <= 22))) > 0.3:
-            print('PANEL?') if False else None; continue                                                   # the same flat colour carries on outside the shape: a panel background, not a bubble
+            print('PANEL?') if False else None; continue  # the same flat colour carries on outside the shape: a panel background, not a bubble
         _drawn = max3(np.abs(out[sub].astype(np.int16) - Cs.astype(np.int16))) > 14
         _wide = dilate_(full, np.ones((7, 7), np.uint8)) > 0
         if int(sum_((_drawn & ~_wide))) > 30:
-            continue                                                   # something else was drawn round here
+            continue  # something else was drawn round here
         _redo = bool((_drawn & _wide).any())
         print('DRAWNFRAC', (x, y, w, h), round(float(sum_((_drawn & _wide))) / max(1, int(sum_(full))), 4)) if os.environ.get('LT_DBGB') else None
         if skip_mask is not None and float(mean_(skip_mask[sub][full > 0])) > 0.05:
             print('DARKSKIP', (x, y, w, h)) if os.environ.get('LT_DBGB') else None
-            continue                                                   # another pass owns this shape (a caption box on a dark panel, say)
+            continue  # another pass owns this shape (a caption box on a dark panel, say)
         ys_, xs_ = nonzero_(tm)
         if (xs_.max() - xs_.min() + 1) > 0.95 * w or (ys_.max() - ys_.min() + 1) > 0.95 * h:
             continue
@@ -9171,7 +10040,7 @@ def dark_bubbles(out, C, ge, gc, skip_mask=None):
         aa = best[1] * region
         cur = out[sub]
         if _redo:
-            cur[region] = Cs[region]                                       # wipe what the normal pass half-lettered in there, then draw it properly
+            cur[region] = Cs[region]  # wipe what the normal pass half-lettered in there, then draw it properly
         fillc = med.astype(np.float32)
         cur[region] = (fillc[None, :] * (1.0 - aa[region][:, None]) + 255.0 * aa[region][:, None]).astype(np.uint8)
         out[sub] = cur
@@ -9210,7 +10079,6 @@ def tint_bubbles(C: np.ndarray, E: np.ndarray, M: np.ndarray):
             continue
         if a / float(w * h) < 0.45:
             continue
-        # the bubble = this tint region plus the paper-white rim that often sits between it and the outline
         white = (mn >= 236).astype(np.uint8)
         grown = m | (dilate_(m, np.ones((31, 31), np.uint8)) & white)
         grown = morph_(grown, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
@@ -9226,12 +10094,10 @@ def tint_bubbles(C: np.ndarray, E: np.ndarray, M: np.ndarray):
         mm = m.astype(bool) & erode_(m, np.ones((9, 9), np.uint8)).astype(bool)
         if sum_(mm) < 800 or mean_((np.abs(C[mm].astype(np.int16) - med.astype(np.int16)).max(axis=1) <= 9)) < 0.93:
             continue
-        # outline: the colour page's own, or (when the colour edit left none) the English page's crisp one
         ring = (dilate_(full, np.ones((15, 15), np.uint8)) & (1 - erode_(full, np.ones((3, 3), np.uint8)))).astype(bool)
         dark_c = float(mean_((gc[ring] < 120))); dark_e = float(mean_((ge[ring] < 120)))
         if max(dark_c, dark_e) < 0.12:
             continue
-        # English side: a white bubble with lettering, and its ink sits inside the shape
         ei = ge[inner]
         if mean_((ei > 215)) < 0.55 or mean_((ei < 110)) > 0.2:
             continue
@@ -9306,13 +10172,19 @@ def _composite_ws(C: np.ndarray, E: np.ndarray, M: np.ndarray, **kw):
         except Exception:  # noqa: BLE001
             fault()
             tb = []
+    _EDGES.clear()
     out, report = _composite_core(C, E, M, tint_list=tb or None, **kw)
     if tb:
         out = out.copy()
-        for mask, tint in tb:                              # white patches the colour edition left where it wiped the Japanese: back to the bubble's own tint
+        edge = _EDGES.get("m")
+        if "w" in _EDGES:
+            edge = _EDGES["w"] if edge is None else edge | _EDGES["w"]
+        for mask, tint in tb:  # white patches the colour edition left where it wiped the Japanese: back to the bubble's own tint
             inside = erode_(mask.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
             patch = inside & (min3(out) >= 246)
             patch = dilate_(patch.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & inside & (min3(out) >= 232)
+            if edge is not None and edge.shape == patch.shape:
+                patch &= ~edge
             out[patch] = tint
     if report.get("_psd") is not None:
         report["_psd"]["base"], report["_psd"]["layer"] = psd_match(report["_psd"]["base"], report["_psd"]["layer"], out)
@@ -9323,20 +10195,22 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
               margin_text=False, max_hole=0.5, max_iou=0.38, clean_japanese=True, free_text=False, reunite=True, ai=None, eguide=True, nudges=None, report_blocks=False, want_layers=False, auto_centre=False, dark_boxes=True, tint_panels=True, retype=None, tables=True, leftover_bits=True, centre_all=False, use_model=True, tint_list=None, text_hits=None):
     """Return (result_bgr, report_dict). C = colour page, E = English page, M maps E->C."""
     H, W = C.shape[:2]
-    text_hits = text_hits or []                # (no text finder installed: the passes that go by it find nothing, instead of failing)
-    C_in = C                                   # the page exactly as it came in (for the optional hidden PSD layer)
+    text_hits = text_hits or []  # (no text finder installed: the passes that go by it find nothing, instead of failing)
+    C_in = C  # the page exactly as it came in (for the optional hidden PSD layer)
     cleaned_pre = []
-    if clean_japanese:                       # wipe leftover lettering in the colour bubbles first
+    if clean_japanese:  # wipe leftover lettering in the colour bubbles first
         C, cleaned_pre = clean_bubbles(C, white_thr=white_thr, ai=ai)
+    _PAGE.clear()
     Ew = cv2.warpAffine(E, M, (W, H), flags=cv2.INTER_LANCZOS4,
                         borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
     ge = cv2.cvtColor(Ew, cv2.COLOR_BGR2GRAY)
+    _PAGE.update(C=C_in, Cw=C, ge=ge)
     gc = cv2.cvtColor(C, cv2.COLOR_BGR2GRAY)
 
-    ink_hard = ge < 110                                   # certain English ink
-    c_ink = gc < 150                                      # colour-page ink (art lines, or leftover Japanese text)
+    ink_hard = ge < 110  # certain English ink
+    c_ink = gc < 150  # colour-page ink (art lines, or leftover Japanese text)
 
-    chr_in = max3(C_in).astype(np.int16) - min3(C_in)      # how colourful each pixel of the page is
+    chr_in = max3(C_in).astype(np.int16) - min3(C_in)  # how colourful each pixel of the page is
     gray_in = cv2.cvtColor(C_in, cv2.COLOR_BGR2GRAY)
 
     def same_drawing(region: np.ndarray) -> float:
@@ -9365,7 +10239,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             return 0.0
         inside = np.bincount(lab_ink[y0:y1, x0:x1][fd].ravel(), minlength=n_lab)
         total = st_ink[ids, cv2.CC_STAT_AREA].astype(np.int64)
-        small = total < 12000          # ignore bubble outlines / art networks glued to big linework
+        small = total < 12000  # ignore bubble outlines / art networks glued to big linework
         if not small.any():
             return 0.0
         ids, total = ids[small], total[small]
@@ -9388,16 +10262,16 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         drop = ids[(total - inside[ids]) / np.maximum(total, 1) >= 0.15]
         if len(drop):
             m = np.isin(lab_ink[sl], drop).astype(np.uint8)
-            bad[sl] = dilate_(m, np.ones((5, 5), np.uint8)) > 0    # also remove the anti-aliased halo
+            bad[sl] = dilate_(m, np.ones((5, 5), np.uint8)) > 0  # also remove the anti-aliased halo
         return bad
 
-    e_cands = _bubble_candidates(Ew, 235, packed=True)               # white interiors on the English page
+    e_cands = _bubble_candidates(Ew, 235, packed=True)  # white interiors on the English page
     e_union = np.zeros((H, W), bool)
     dark_near = dilate_((ge < 80).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-    e_good = _Packed(H, W)                               # English regions that really are bubbles / boxes
+    e_good = _Packed(H, W)  # English regions that really are bubbles / boxes
     e_bubble_union = np.zeros((H, W), bool)
     for _q in e_cands._it:
-        bx, by, bw_, bh_ = cv2.boundingRect(_q[2])
+        bx, by, bw_, bh_ = rect_(_q[2])
         sub = _q[2][by:by + bh_, bx:bx + bw_]
         bx, by = bx + _q[0], by + _q[1]
         e_union[by:by + bh_, bx:bx + bw_] |= sub > 0
@@ -9409,17 +10283,15 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
 
     out = C.copy()
     mark(out, 'first wipe of the bubbles', C_in)
-    base_out = out.copy() if want_layers else None      # same page, but never receives lettering (for PSD)
+    base_out = out.copy() if want_layers else None  # same page, but never receives lettering (for PSD)
     covered = np.zeros((H, W), bool)
     accepted, skipped, clipped = [], [], []
     accepted_fills, leftover_n = [], 0
-    art_text = []                                 # white patches that are artwork with lettering on it: left exactly as the colour page has them
-    accepted_text_masks = []                      # colour regions that received English lettering
-    text_layer = np.zeros((H, W), np.float32)     # every lettering pixel that was painted (for hand adjustments)
+    art_text = []  # white patches that are artwork with lettering on it: left exactly as the colour page has them
+    accepted_text_masks = []  # colour regions that received English lettering
+    text_layer = np.zeros((H, W), np.float32)  # every lettering pixel that was painted (for hand adjustments)
     k = np.ones((2 * inset + 1, 2 * inset + 1), np.uint8)
 
-    # Coloured lettering (a red sound effect in a white spike) cuts the white shape into slivers, so the bubble is never seen as one piece.
-    # For detection only, small saturated marks wholly ringed by white count as white; the fill then wipes them like any other lettering.
     C_det = C
     _hsv = cv2.cvtColor(C, cv2.COLOR_BGR2HSV)
     _sat = ((_hsv[..., 1] > 90) & (_hsv[..., 2] > 90)).astype(np.uint8)
@@ -9444,11 +10316,11 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     _near_hard = None
     covered_keep = np.zeros((H, W), bool)
     _e_union_d = None
-    fit_zone = np.zeros((H, W), bool)        # bubbles whose lettering was fitted and centred by fit_blocks (the later centring pass leaves those alone)
-    slid_old = np.zeros((H, W), bool)        # where lettering stood before it was slid / shrunk to fit its bubble (later passes must not paint the English original there again)
+    fit_zone = np.zeros((H, W), bool)  # bubbles whose lettering was fitted and centred by fit_blocks (the later centring pass leaves those alone)
+    slid_old = np.zeros((H, W), bool)  # where lettering stood before it was slid / shrunk to fit its bubble (later passes must not paint the English original there again)
     c_cands = _bubble_candidates(C, white_thr)
     _merged_ids = set()
-    if _fix.any():            # use the "lettering counted as white" shapes only where they join two or more slivers of one white shape
+    if _fix.any():  # use the "lettering counted as white" shapes only where they join two or more slivers of one white shape
         _fixed_c = _bubble_candidates(C_det, white_thr)
         _rawlab = np.zeros((H, W), np.int32)
         for _i, _c in enumerate(c_cands):
@@ -9457,11 +10329,11 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         _keep = [True] * len(c_cands)
         _extra = []
         for _f in _fixed_c:
-            _bx, _by, _bw, _bh = cv2.boundingRect(_f[0])
+            _bx, _by, _bw, _bh = rect_(_f[0])
             _crop = (slice(_by, _by + _bh), slice(_bx, _bx + _bw))
             _ov = np.bincount(_rawlab[_crop][_f[0][_crop] > 0], minlength=len(c_cands) + 1)
             _idx = [i for i in range(len(c_cands)) if _ra[i + 1] >= 200 and _ov[i + 1] >= 0.5 * _ra[i + 1]]
-            if len(_idx) == 1:       # one white shape whose outline coloured lettering runs into: take the shape with the lettering counted as white
+            if len(_idx) == 1:  # one white shape whose outline coloured lettering runs into: take the shape with the lettering counted as white
                 _raw_m = c_cands[_idx[0]][0]
                 _ex = (_f[0][_crop] > 0) & ~(_raw_m[_crop] > 0)
                 _nex = int(sum_(_ex))
@@ -9474,17 +10346,15 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 for i in _idx:
                     _keep[i] = False
         c_cands = [c_ for c_, k_ in zip(c_cands, _keep) if k_] + _extra
-        _fixed_c = _rawlab = _raw_m = _f = None               # (not needed again: gives their memory back)
+        _fixed_c = _rawlab = _raw_m = _f = None  # (not needed again: gives their memory back)
     _fix = None
-    # A small rectangular sign / caption box whose handwriting touches its border is not one closed white shape: the strokes cut notches into it,
-    # so the lettering would stay. Take the box's convex hull instead when the notches are full of ink.
     _solid = []
     _boxed = set()
     for _c in c_cands:
         _m = _c[0]
         _a = int(_c[2])
         if 800 <= _a <= 4000:
-            _bx, _by, _bw, _bh = cv2.boundingRect(_m)
+            _bx, _by, _bw, _bh = rect_(_m)
             if _bw > 90 or _bh > 60:
                 _solid.append(_c)
                 continue
@@ -9506,14 +10376,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     _extra = _full = None
     c_cands = _solid
     _solid = None
-    # A small round bubble whose lettering touches the outline: the glyph is cut out of the white shape as a notch (not a closed hole), so the fill would leave it.
-    # Take the convex hull when what it adds is dark ink (the glyph), a small bit of the shape.
     _nc = []
     for _c in c_cands:
         try:
             _m = _c[0]; _a = int(_c[2])
             if 600 <= _a <= 12000 and id(_m) not in _boxed:
-                _bx, _by, _bw, _bh = cv2.boundingRect(_m)
+                _bx, _by, _bw, _bh = rect_(_m)
                 _sl = (slice(_by, _by + _bh), slice(_bx, _bx + _bw))
                 _cn, _ = cv2.findContours(_m[_sl], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 if _cn:
@@ -9542,17 +10410,20 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         print("  (soft-edged bubbles scan skipped:", exc_, ")")
         _burst_masks = []
     _dents = []
-    _nout = []; _leave = []; _nolet = set(); _used_ids = set()            # English letters already placed in a bubble
+    _nout = []; _leave = []; _nolet = set(); _used_ids = set()  # English letters already placed in a bubble
 
     def _shp_full(sl_, shp_, H_, W_):
         r_ = np.zeros((H_, W_), np.uint8); r_[sl_] = shp_
         return r_
-    _eu_d = _flat = _gsm = c_ink_d = None                         # worked out once for the page, when first needed
-    for full, carea, farea in c_cands:
+    _eu_d = _flat = _gsm = c_ink_d = None  # worked out once for the page, when first needed
+    c_cands = _Shapes(c_cands, _boxed, _merged_ids)
+    _c = _m = _extra = _hm = _fl = _cn = _cnts = _nn = _ll = _ss = _sat = None
+    for full, carea, farea in c_cands.each(_boxed, _merged_ids):
+        a = _al = inner = _newA = _aw = region = _wide = _tl5 = None  # (the big arrays of the bubble before this one)
         if _burst_masks and any(float(sum_(((full > 0) & _bm))) >= 0.5 * float(sum_((full > 0))) for _bm in _burst_masks):
-            continue          # a soft-edged (hatched) oval: handled by its own pass at the end
+            continue  # a soft-edged (hatched) oval: handled by its own pass at the end
         try:
-            _bx, _by, _bw, _bh = cv2.boundingRect(full)
+            _bx, _by, _bw, _bh = rect_(full)
             if 1500 < farea < 90000 and id(full) not in _boxed and not (_bw >= 380 and 50 <= _bh <= 100):
                 _small_sign = _bw <= 260 and _bh <= 160 and farea < 30000
                 _sl = (slice(_by, _by + _bh), slice(_bx, _bx + _bw))
@@ -9579,16 +10450,15 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             if tracing():
                 say("SIGNERR", _e)
         try:
-            # coloured lettering (an orange / red / blue sound effect) that touches the bubble's black outline leaves a dent in the white shape: the dent belongs to the bubble
             if 1200 < farea < 60000 and id(full) not in _boxed:
-                _bx, _by, _bw, _bh = cv2.boundingRect(full)
+                _bx, _by, _bw, _bh = rect_(full)
                 _P = 30
                 _sl = (slice(max(0, _by - _P), min(H, _by + _bh + _P)), slice(max(0, _bx - _P), min(W, _bx + _bw + _P)))
                 _fs = (full[_sl] > 0).astype(np.uint8)
                 _cs7 = C_in[_sl].astype(np.int16); _mx7 = max3(_cs7); _cc = _mx7 - min3(_cs7)
                 _satp = (_cc >= 55) & (_mx7 < 252)
                 if int(sum_((_satp & (dilate_(_fs, np.ones((9, 9), np.uint8)) > 0)))) >= 60:
-                    _wall = (_mx7 < 110) & (_cc < 45)                      # the black outline
+                    _wall = (_mx7 < 110) & (_cc < 45)  # the black outline
                     _pas = morph_((~_wall).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
                     _np7, _lp7 = labels_(_pas, connectivity=4)
                     _cnt7 = np.bincount(_lp7[_fs > 0], minlength=_np7); _cnt7[0] = 0
@@ -9611,7 +10481,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                         _nl8 = 0
                         for _j8 in range(1, _n8):
                             _w8, _h8, _a8 = int(_s8[_j8, 2]), int(_s8[_j8, 3]), int(_s8[_j8, 4])
-                            if 1200 <= _a8 <= 14000 and _a8 >= 0.15 * _w8 * _h8:      # joined-up heavy lettering is one big piece
+                            if 1200 <= _a8 <= 14000 and _a8 >= 0.15 * _w8 * _h8:  # joined-up heavy lettering is one big piece
                                 _c8 = (_l8[_s8[_j8, 1]:_s8[_j8, 1] + _h8, _s8[_j8, 0]:_s8[_j8, 0] + _w8] == _j8).astype(np.uint8)
                                 if float(cv2.distanceTransform(np.pad(_c8, 1), cv2.DIST_L2, 3).max()) >= 4.0:
                                     _nl8 += 2
@@ -9622,7 +10492,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                                     _nl8 += 1
                         _rim8 = (_shp > 0) & ~(erode_(np.pad(_shp, 1), np.ones((7, 7), np.uint8))[1:-1, 1:-1] > 0)
                         if _rim8.any() and float(mean_((dilate_(_satp.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)[_rim8])) > 0.38:
-                            _nl8 = 0                                  # the colour runs along the edge (a bloodshot eye), it is not lettering in the middle
+                            _nl8 = 0  # the colour runs along the edge (a bloodshot eye), it is not lettering in the middle
                         if tracing():
                             say("RIM8", "", (_bx, _by, _bw, _bh), round(float(mean_((dilate_(_satp.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)[_rim8])), 2), _nl8)
                         if _nl8 < 2:
@@ -9641,7 +10511,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
         info = {"bbox": [int(x0), int(y0), int(x1 - x0 + 1), int(y1 - y0 + 1)]}
         hole = 1.0 - carea / farea
-        _fb = (slice(int(y0), int(y1) + 1), slice(int(x0), int(x1) + 1))                     # this bubble's own rectangle, and one with some room round it
+        _fb = (slice(int(y0), int(y1) + 1), slice(int(x0), int(x1) + 1))  # this bubble's own rectangle, and one with some room round it
         _fr = (slice(max(0, int(y0) - 14), int(y1) + 15), slice(max(0, int(x0) - 14), int(x1) + 15))
         _fp, _fa7 = full[_fb] > 0, int(sum_(full))
         inner = erode_(full, k) > 0
@@ -9656,11 +10526,11 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         if hole > max_hole:
             skipped.append({**info, "why": "too many non-white pixels (art, not a bubble)"})
             continue
-        _inside_en = n_ink >= 200 and sum_((ink_hard[_fb] & _inb & e_union[_fb])) >= 0.8 * n_ink    # English lettered box lies wholly inside this bigger colour box
+        _inside_en = n_ink >= 200 and sum_((ink_hard[_fb] & _inb & e_union[_fb])) >= 0.8 * n_ink  # English lettered box lies wholly inside this bigger colour box
         if e_white < (0.4 if id(full) in _boxed else 0.55) and not _inside_en:
             skipped.append({**info, "why": "English page has no open bubble here"})
             continue
-        if _fa7 > 60000:       # a huge, ragged white region is lettering's white halo spread over artwork (e.g. a menu list over a drawing), not a bubble
+        if _fa7 > 60000:  # a huge, ragged white region is lettering's white halo spread over artwork (e.g. a menu list over a drawing), not a bubble
             _cs, _ = cv2.findContours(full.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             if _cs:
                 _cnt = max(_cs, key=cv2.contourArea)
@@ -9681,15 +10551,13 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             art_text.append(full); continue
         _glow_ok = (id(full) in _merged_ids and hole < 0.1 and 100 <= n_ink < 3500 and e_white >= 0.7 and 600 < _fa7 < 30000 and ring_dark >= 0.12)
         if ring_dark < 0.6 and id(full) in _merged_ids and not _glow_ok:
-            # this white shape only exists because coloured lettering was counted as white: a real bubble has a solid dark outline,
-            # a gap of sky / cloud with a sound effect on it does not (left for you)
             skipped.append({**info, "why": "white gap in the artwork with coloured lettering on it (left for you)"})
             art_text.append(full)
             continue
         if ring_dark < 0.10:
             skipped.append({**info, "why": "no dark outline around it (cloud / white artwork)"})
             continue
-        if hole >= 0.08:                  # Japanese glyphs still inside a small white shape on a dark panel = lettering's halo, not a bubble
+        if hole >= 0.08:  # Japanese glyphs still inside a small white shape on a dark panel = lettering's halo, not a bubble
             _wide = (dilate_(full, np.ones((31, 31), np.uint8)) > 0) & (dilate_(full, np.ones((13, 13), np.uint8)) == 0)
             if _wide.any() and float(mean_((gc[_wide] < 110))) >= 0.7 and _fa7 < 40000:
                 skipped.append({**info, "why": "outlined Japanese lettering on a dark panel (left for you)"})
@@ -9707,21 +10575,19 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             skipped.append({**info, "why": "English side is mostly lettering/art and the patch has only a weak outline (text on artwork, left for you)"})
             art_text.append(full)
             continue
-        # English strokes that continue beyond this white patch mean it is not a lettered bubble
-        # (e.g. a white cloud under big SFX lettering, or a white glove crossed by linework).
         cross = crossing_ratio(full, inner) if n_ink >= 20 else 0.0
         info["cross"] = round(cross, 2)
         if cross >= 0.2 and n_ink < 400 and ring_dark < 0.5 and _fa7 < 6000:
             skipped.append({**info, "why": "small pale patch with a weak outline whose English strokes run on outside it (a bit of sound-effect lettering, left for you)"})
             continue
-        _bx, _by, _bw, _bh = cv2.boundingRect(full)
+        _bx, _by, _bw, _bh = rect_(full)
         _rect_ok = bool(ring_dark >= 0.7 and e_white >= 0.85 and hole < 0.01 and cross < 0.5 and 200 <= n_ink <= 4000
-                        and _fa7 >= 0.93 * _bw * _bh and 3000 < _fa7 < 60000)       # a plain white caption rectangle with a solid outline: its border is what 'crosses'
-        _spike_ok = (cross < 0.35 and ring_dark >= 0.6 and e_white >= 0.8 and hole < 0.03 and agree < 0.1 and 300 <= n_ink <= 4500 and 6000 < _fa7 < 120000)       # a spiky speech shape with a firm outline whose English lettering is a little bigger than the colour shape (staggered letters touch its edge): the fit step shrinks / centres it
+                        and _fa7 >= 0.93 * _bw * _bh and 3000 < _fa7 < 60000)  # a plain white caption rectangle with a solid outline: its border is what 'crosses'
+        _spike_ok = (cross < 0.35 and ring_dark >= 0.6 and e_white >= 0.8 and hole < 0.03 and agree < 0.1 and 300 <= n_ink <= 4500 and 6000 < _fa7 < 120000)  # a spiky speech shape with a firm outline whose English lettering is a little bigger than the colour shape (staggered letters touch its edge): the fit step shrinks / centres it
         if (cross >= 0.25 or (cross >= 0.15 and ring_dark < 0.5)) and not _rect_ok and not _spike_ok:
             skipped.append({**info, "why": "English strokes continue outside this region (SFX lettering / artwork)"})
             continue
-        _oval_ok = (agree < 0.5 and e_white >= 0.9 and hole < 0.03 and 150 <= n_ink <= 1500 and 2000 < _fa7 < 25000 and cross < 0.1)       # a small well-formed white oval whose strokes only brush the face / hair linework
+        _oval_ok = (agree < 0.5 and e_white >= 0.9 and hole < 0.03 and 150 <= n_ink <= 1500 and 2000 < _fa7 < 25000 and cross < 0.1)  # a small well-formed white oval whose strokes only brush the face / hair linework
         if agree >= max_iou and not _oval_ok:
             skipped.append({**info, "why": "English ink matches colour linework (artwork)"})
             continue
@@ -9746,19 +10612,19 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     if max(_w9, _h9) > 400 or _a9 > 40000:
                         continue
                     if float(sum_((inner[_y9:_y9 + _h9, _x9:_x9 + _w9] & (lab_ink[_y9:_y9 + _h9, _x9:_x9 + _w9] == _q)))) < 0.5 * _a9:
-                        continue                                      # mostly outside: a neighbour's lettering, a sound effect or linework running through
+                        continue  # mostly outside: a neighbour's lettering, a sound effect or linework running through
                     _sq = (slice(max(0, _y9 - 6), _y9 + _h9 + 6), slice(max(0, _x9 - 6), _x9 + _w9 + 6))
                     _cq9 = (lab_ink[_sq] == _q).astype(np.uint8)
                     _d9 = float(cv2.distanceTransform(np.pad(_cq9, 1), cv2.DIST_L2, 3).max())
                     if _d9 >= 5.0 and _a9 >= 900 and _a9 >= 0.12 * _w9 * _h9:
-                        _hq += 1                                      # heavy sound-effect lettering
+                        _hq += 1  # heavy sound-effect lettering
                         break
                     if _neat and _h9 >= 11 and 5 <= _w9 <= 60 and _h9 <= 60 and 25 <= _a9 and _d9 >= 1.2:
-                        _tq += 1                                      # thin lettering in a small neat bubble
+                        _tq += 1  # thin lettering in a small neat bubble
                     if max(_w9, _h9) > 150 or _d9 < 1.7:
                         continue
                     if _w9 >= 10 and 3 <= _h9 <= 10 and _a9 >= 0.6 * _w9 * _h9:
-                        _sq9 += 1                                     # a dash
+                        _sq9 += 1  # a dash
                         _pd9.append((_x9, _y9, _w9, _h9))
                     _rq9 = (dilate_(_cq9, np.ones((9, 9), np.uint8)) > 0) & (dilate_(_cq9, np.ones((5, 5), np.uint8)) == 0) & (lab_ink[_sq] == 0)
                     if _rq9.any() and float(mean_((ge[_sq][_rq9] >= 190))) < 0.75:
@@ -9771,7 +10637,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     if _lq >= 2:
                         break
                 if not _hq and cross >= 0.15 and _lq and not _neat and max([int(st_ink[_q, 4]) for _q in _idq if float(sum_((lab_ink[_slq] == _q)[inner[_slq]])) >= 0.5 * st_ink[_q, 4]] or [0]) < 150:
-                    _lq = _dq = _tq = 0                       # screentone crumbs inside a big sound effect that runs across
+                    _lq = _dq = _tq = 0  # screentone crumbs inside a big sound effect that runs across
                 if not (_hq or _lq >= 2 or (_lq >= 1 and _dq >= 1) or (_lq == 0 and 2 <= _dq <= 6) or _tq >= 2 or any(abs(_d[1] + _d[3] / 2 - _l[1] - _l[3] / 2) <= 0.6 * _l[3] and _d[0] < _l[0] + _l[2] + 1.5 * _l[3] and _l[0] < _d[0] + _d[2] + 1.5 * _l[3] for _d in _pd9 for _l in _pl9)):
                     if tracing():
                         say("NOLETTER", "", info["bbox"], n_ink, _lq, _dq)
@@ -9793,7 +10659,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         _refit = False
         _noise_mask = None
         try:
-            # grey screentone / dust from the English ARTWORK that happens to lie inside this (bigger) colour bubble: specks outside every English bubble are not lettering
             if n_ink >= 20 and hole < 0.1:
                 _bx0, _by0, _bw0, _bh0 = info["bbox"]
                 _sl0 = (slice(max(0, _by0 - 30), min(H, _by0 + _bh0 + 30)), slice(max(0, _bx0 - 30), min(W, _bx0 + _bw0 + 30)))
@@ -9814,8 +10679,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             fault()
             _noise_mask = None
         try:
-            # the colour page's artwork can overlap the edge of this bubble where the English bubble was wider (a spike, a character in front): letters that would run into it are
-            # clipped. Slide the bubble's lettering sideways (the smallest move that fits) so every letter stays whole inside the visible bubble.
             _jp_in = 0.1 <= hole < 0.4 and ring_dark >= 0.45 and cross < 0.15 and n_ink >= 100
             if n_ink >= 20 and (hole < 0.1 or _jp_in) and ring_dark >= 0.45:
                 _inm = inner & ink_hard
@@ -9824,7 +10687,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     _tot2 = st_ink[_ids2, cv2.CC_STAT_AREA].astype(np.float64)
                     _in2 = np.bincount(lab_ink[_inm].ravel(), minlength=n_lab)[_ids2].astype(np.float64)
                     _T = _ids2[(_in2 / np.maximum(_tot2, 1)) >= 0.1]
-                    try:    # a letter pushed wholly outside this bubble by the colour page's artwork (the L of a word, say) still belongs to the lettering: it joins the block so the fit pulls it back in
+                    try:  # a letter pushed wholly outside this bubble by the colour page's artwork (the L of a word, say) still belongs to the lettering: it joins the block so the fit pulls it back in
                         _near_in = dilate_(inner.astype(np.uint8), np.ones((81, 81), np.uint8)) > 0
                         if _eu_d is None:
                             _eu_d = dilate_(e_union.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
@@ -9832,14 +10695,14 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                         _wn2 = (slice(_ys_n.min(), _ys_n.max() + 1), slice(_xs_n.min(), _xs_n.max() + 1))
                         _lw = lab_ink[_wn2]
                         _all = np.unique(_lw[(_lw > 0) & _near_in[_wn2]])
-                        _all = np.setdiff1d(_all, _T)          # (also one that only just pokes into it)
+                        _all = np.setdiff1d(_all, _T)  # (also one that only just pokes into it)
                         if _all.size:
                             _tt = st_ink[_all, cv2.CC_STAT_AREA].astype(np.float64)
                             _hh2 = st_ink[_all, cv2.CC_STAT_HEIGHT]
                             _ine = np.bincount(_lw[_eu_d[_wn2]].ravel(), minlength=n_lab)[_all].astype(np.float64)
                             _ww2 = st_ink[_all, cv2.CC_STAT_WIDTH]
                             _okx = (_tt >= 80) & (_tt <= 2500) & (_hh2 >= 18) & (_hh2 <= 110) & (_ww2 >= 9) & (_ww2 >= 0.35 * _hh2) & (_tt >= 0.25 * _ww2 * _hh2) & (_ine / np.maximum(_tt, 1) >= 0.9)
-                            for _q in nonzero_(_okx)[0]:       # a letter has thick strokes; scan crumbs and screentone bits are thin and ragged
+                            for _q in nonzero_(_okx)[0]:  # a letter has thick strokes; scan crumbs and screentone bits are thin and ragged
                                 _qx, _qy, _qw, _qh = (int(st_ink[_all[_q], cv2.CC_STAT_LEFT]), int(st_ink[_all[_q], cv2.CC_STAT_TOP]), int(st_ink[_all[_q], cv2.CC_STAT_WIDTH]), int(st_ink[_all[_q], cv2.CC_STAT_HEIGHT]))
                                 _qm = (lab_ink[_qy:_qy + _qh, _qx:_qx + _qw] == _all[_q]).astype(np.uint8)
                                 if cv2.distanceTransform(np.pad(_qm, 2), cv2.DIST_L2, 3).max() < 4.0:
@@ -9854,35 +10717,34 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     _Tm = has_ids(lab_ink, st_ink, _T)
                     if _noise_mask is not None:
                         _Tm &= ~_noise_mask
-                    if _T.size:                      # marks that sit inside the lettering's own box (an apostrophe, a stop, a dot) travel with it
+                    if _T.size:  # marks that sit inside the lettering's own box (an apostrophe, a stop, a dot) travel with it
                         _yb, _xb = nonzero_(_Tm)
                         _x0b, _x1b, _y0b, _y1b = _xb.min(), _xb.max(), _yb.min(), _yb.max()
                         _ai = np.arange(1, n_lab)
                         _cxs = st_ink[_ai, cv2.CC_STAT_LEFT] + st_ink[_ai, cv2.CC_STAT_WIDTH] / 2.0
                         _cys = st_ink[_ai, cv2.CC_STAT_TOP] + st_ink[_ai, cv2.CC_STAT_HEIGHT] / 2.0
                         _sel = _ai[(_cxs >= _x0b) & (_cxs <= _x1b) & (_cys >= _y0b) & (_cys <= _y1b) & (st_ink[_ai, cv2.CC_STAT_AREA] >= 3) & (st_ink[_ai, cv2.CC_STAT_AREA] <= 600)]
-                        if _sel.size:     # a real mark (apostrophe, stop, dot) is a solid blob; ragged screentone crumbs inside the block's box are not lettering
+                        if _sel.size:  # a real mark (apostrophe, stop, dot) is a solid blob; ragged screentone crumbs inside the block's box are not lettering
                             _wsel = st_ink[_sel, cv2.CC_STAT_WIDTH].astype(np.float64); _hsel = st_ink[_sel, cv2.CC_STAT_HEIGHT].astype(np.float64)
                             _sel = _sel[st_ink[_sel, cv2.CC_STAT_AREA] >= 0.55 * _wsel * _hsel]
                         _Tm = _Tm | has_ids(lab_ink, st_ink, _sel)
                         if _noise_mask is not None:
                             _Tm &= ~_noise_mask
                         _ysT, _xsT = nonzero_(_Tm)
-                        _pad = 130        # (room for the letters that join the block from outside)
+                        _pad = 130  # (room for the letters that join the block from outside)
                         _wy = slice(max(0, _ysT.min() - _pad), min(H, _ysT.max() + _pad + 1)); _wx = slice(max(0, _xsT.min() - _pad), min(W, _xsT.max() + _pad + 1))
                         _plans = fit_blocks(_Tm[_wy, _wx], inner[_wy, _wx]) if not _jp_in else []
                         if _ysT.min() > 0.92 * H and np.ptp(_ysT) < 50 and np.ptp(_xsT) < 115 and bool((C_in[_ysT.max():, (_xsT.min() + _xsT.max()) // 2] > 230).all()):
-                            _plans = []                                   # a page number in the bottom margin stays where the English page has it
+                            _plans = []  # a page number in the bottom margin stays where the English page has it
                         _edge = info["bbox"][0] <= 2 or info["bbox"][1] <= 2 or info["bbox"][0] + info["bbox"][2] >= W - 2 or info["bbox"][1] + info["bbox"][3] >= H - 2
                         if _edge and _plans and os.environ.get("LT_DBG"):
                             print("EDGE", info["bbox"], [(round(_p["sc"], 2), _p["dx"], _p["dy"]) for _p in _plans])
-                        if _edge:         # a bubble cut by the page edge keeps the older path (it cleans the Japanese lettering round the outline) unless the text really has to shrink or move a long way
+                        if _edge:  # a bubble cut by the page edge keeps the older path (it cleans the Japanese lettering round the outline) unless the text really has to shrink or move a long way
                             _plans = [_p for _p in _plans if _p["sc"] <= 0.94 or max(abs(_p["dx"]), abs(_p["dy"])) >= 30]
                         _refit = False
                         if not os.environ.get("LT_NOREFIT"):
                             if _e_union_d is None:
                                 _e_union_d = dilate_(e_union.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-                            # real letters of THIS bubble only: letter-sized, solid pieces standing free on white paper (never the English bubble's outline, a neighbour's word or artwork)
                             _trust = np.zeros((_wy.stop - _wy.start, _wx.stop - _wx.start), bool)
                             _lw3 = lab_ink[_wy, _wx]
                             for _q3 in np.unique(_lw3[_Tm[_wy, _wx]]):
@@ -9899,7 +10761,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                                 _rg3 = (dilate_(_cm3, np.ones((11, 11), np.uint8)) > 0) & (dilate_(_cm3, np.ones((5, 5), np.uint8)) == 0) & (lab_ink[_sl3] == 0)
                                 if _rg3.any() and float(mean_((ge[_sl3][_rg3] >= 200))) >= 0.9:
                                     _trust |= _lw3 == _q3
-                            if _trust.any():             # thin strokes (an I, an apostrophe, a hyphen) standing among those letters belong to them
+                            if _trust.any():  # thin strokes (an I, an apostrophe, a hyphen) standing among those letters belong to them
                                 _gt3 = dilate_(_trust.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)))
                                 _nt3, _, _st3, _ = components_(_gt3, connectivity=8)
                                 for _q3 in np.unique(_lw3[_Tm[_wy, _wx] & ~_trust]):
@@ -9915,14 +10777,13 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                                         _rg3 = (dilate_(_cm3, np.ones((9, 9), np.uint8)) > 0) & (dilate_(_cm3, np.ones((5, 5), np.uint8)) == 0) & (lab_ink[_sl3] == 0)
                                         if not _rg3.any() or float(mean_((ge[_sl3][_rg3] >= 180))) >= 0.6:
                                             _trust |= _lw3 == _q3
-                            # a letter of the same line that the colour page's narrower bubble left wholly outside (the T of a word) joins the block
                             _Tm2 = _Tm[_wy, _wx].copy()
                             if _trust.any():
                                 _tyy, _txx = nonzero_(_trust & _Tm2)
                                 _hs3 = [int(st_ink[_q3, cv2.CC_STAT_HEIGHT]) for _q3 in np.unique(_lw3[_trust]) if _q3 and st_ink[_q3, cv2.CC_STAT_AREA] >= 60]
                                 _mh3 = float(np.median(_hs3)) if _hs3 else 0.0
                                 if len(_tyy) and _mh3 >= 12:
-                                    _col3 = (_tyy.max() - _tyy.min()) > 3.0 * (_txx.max() - _txx.min())      # lettering set in one column, a letter to a line
+                                    _col3 = (_tyy.max() - _tyy.min()) > 3.0 * (_txx.max() - _txx.min())  # lettering set in one column, a letter to a line
                                     _kd3 = np.ones((3, int(1.3 * _mh3) | 1), np.uint8) if not _col3 else np.ones((int(1.6 * _mh3) | 1, 5), np.uint8)
                                     _gd3 = dilate_((_trust & _Tm2).astype(np.uint8), _kd3) > 0
                                     for _rnd3 in range(5):
@@ -9931,7 +10792,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                                             if not (info["bbox"][0] - (_mh3 if _col3 else 2.4 * _mh3) <= _qx3 + _qw3 / 2.0 <= info["bbox"][0] + info["bbox"][2] + (_mh3 if _col3 else 2.4 * _mh3) and info["bbox"][1] - (2.2 * _mh3 if _col3 else 0) <= _qy3 + _qh3 / 2.0 <= info["bbox"][1] + info["bbox"][3] + (3.2 * _mh3 if _col3 else 0)):
                                                 continue
                                             _dot3 = (not _col3 and 0.1 * _mh3 <= _qh3 <= 0.4 * _mh3 and 0.6 * _qh3 <= _qw3 <= 1.7 * _qh3 and _qa3 >= max(10, 0.55 * _qw3 * _qh3)
-                                                     and any(abs(int(st_ink[_u3, 1] + st_ink[_u3, 3]) - (_qy3 + _qh3)) <= 0.2 * _mh3 and 0 <= _qx3 - int(st_ink[_u3, 0] + st_ink[_u3, 2]) <= 0.5 * _mh3 and st_ink[_u3, 3] >= 0.6 * _mh3 for _u3 in np.unique(_lw3[_trust]) if _u3))      # the full stop after the last letter
+                                                     and any(abs(int(st_ink[_u3, 1] + st_ink[_u3, 3]) - (_qy3 + _qh3)) <= 0.2 * _mh3 and 0 <= _qx3 - int(st_ink[_u3, 0] + st_ink[_u3, 2]) <= 0.5 * _mh3 and st_ink[_u3, 3] >= 0.6 * _mh3 for _u3 in np.unique(_lw3[_trust]) if _u3))  # the full stop after the last letter
                                             if not _dot3 and not (0.25 * _mh3 <= _qh3 <= 1.4 * _mh3) or _qw3 > 1.8 * _mh3 or (not _dot3 and _qa3 < 0.03 * _mh3 * _mh3) or _qa3 < 0.25 * _qw3 * _qh3:
                                                 continue
                                             _sl3 = (slice(max(0, _qy3 - 7), _qy3 + _qh3 + 7), slice(max(0, _qx3 - 7), _qx3 + _qw3 + 7))
@@ -9952,7 +10813,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                                 _plans, _refit = refit_lossy(_Tm2, inner[_wy, _wx], _plans, _trust, other=(ink_hard & inner)[_wy, _wx], loss_max=0.01 if not (_Tm2 & ~_Tm[_wy, _wx]).any() else 0.002)
                                 if _refit:
                                     _Tm[_wy, _wx] = _Tm2
-                                elif _plans and (_Tm2 & ~_Tm[_wy, _wx]).any():      # the block was already made smaller and the joined letter / full stop fits with it: take it along
+                                elif _plans and (_Tm2 & ~_Tm[_wy, _wx]).any():  # the block was already made smaller and the joined letter / full stop fits with it: take it along
                                     _add3 = _Tm2 & ~_Tm[_wy, _wx]
                                     _dm3 = [cv2.distanceTransform((~(_p["m"] > 0)).astype(np.uint8), cv2.DIST_L2, 3)[_add3].min() for _p in _plans]
                                     _p3 = _plans[int(np.argmin(_dm3))]
@@ -9964,7 +10825,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                                         if _ok3.all() and float(mean_(_in3[_yb3, _xb3])) >= 0.98:
                                             _p3["m"] = (_p3["m"] > 0) | _add3
                                             _Tm[_wy, _wx] = _Tm2
-                        for _p in list(_plans or []):             # a stretch of the English bubble's own outline taken for a block of lettering
+                        for _p in list(_plans or []):  # a stretch of the English bubble's own outline taken for a block of lettering
                             _yo, _xo = nonzero_(_p["m"])
                             if not len(_yo):
                                 continue
@@ -9974,7 +10835,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                             if tracing() and max(_wo, _ho) >= 3 * min(_wo, _ho):
                                 say("THINB", "", info["bbox"], _wo, _ho, len(_yo), st_ink[_oj].tolist())
                             _lone = False
-                            if max(_wo, _ho) >= 25 and max(_wo, _ho) >= 5 * min(_wo, _ho) and min(_wo, _ho) <= 7:      # a thin bar standing well away from every letter: a broken-off piece of the outline, not a dash
+                            if max(_wo, _ho) >= 25 and max(_wo, _ho) >= 5 * min(_wo, _ho) and min(_wo, _ho) <= 7:  # a thin bar standing well away from every letter: a broken-off piece of the outline, not a dash
                                 _rest = (_Tm[_wy, _wx] & ~(dilate_((_p["m"] > 0).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)).astype(np.uint8)
                                 _rest[max(0, _yo.min() - 45):_yo.max() + 46, max(0, _xo.min() - 45):_xo.max() + 46] *= 2
                                 _lone = bool(_rest.any()) and not bool((_rest == 2).any())
@@ -9988,7 +10849,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                             _y0w, _x0w = _wy.start, _wx.start
                             _dilw = (dilate_(_Tm.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)[_wy, _wx]
                             _aw = alpha[_wy, _wx].astype(np.float32)
-                            if _refit:                            # the black round an English sign is not lettering: when the words are placed anew it stays behind
+                            if _refit:  # the black round an English sign is not lettering: when the words are placed anew it stays behind
                                 _bk5 = [i for i in np.unique(lab_ink[_wy, _wx]) if i > 0 and st_ink[i, 4] >= 20000]
                                 if _bk5:
                                     _aw = _aw.copy()
@@ -10010,7 +10871,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                                 _put_patch(_newA, (_aw * _bd)[_ya:_yb2, _xa:_xb2], _ya, _xa, _p["sc"], _p["cx"], _p["cy"], _p["dx"], _p["dy"])
                                 _put_patch(_newm, _bd[_ya:_yb2, _xa:_xb2].astype(np.uint8), _ya, _xa, _p["sc"], _p["cx"], _p["cy"], _p["dx"], _p["dy"], nearest=True)
                             _expect = sum(float(sum_(_bd)) * _p["sc"] * _p["sc"] for _p, _bd in zip(_plans, _bds))
-                            if _expect > 0 and float(sum_((_newm > 0))) < 0.7 * _expect:      # part of the lettering would be lost in the move (it fell outside the shape): keep it where it is
+                            if _expect > 0 and float(sum_((_newm > 0))) < 0.7 * _expect:
                                 raise RuntimeError("fit lost lettering")
                             _al = alpha.copy()
                             _al[_wy, _wx] = _newA
@@ -10025,23 +10886,22 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             a[_noise_mask] = 0.0
         if _near_hard is None:
             _near_hard = dilate_(ink_hard.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-        a[_fb][~_near_hard[_fb]] = 0.0          # faint grey scan marks (the English page's shading) that sit away from any real lettering are not text
+        a[_fb][~_near_hard[_fb]] = 0.0
         a[_fb][foreign_ink(full, inner)[_fb]] = 0.0
-        if _slide is not None:           # the slid lettering is judged by its new place, not the old one
+        if _slide is not None:
             _sy, _sx, _sm, _so, _big, _zm = _slide
             slid_old[_sy, _sx] |= _so
             if _refit or _big and not (info["bbox"][0] <= 2 or info["bbox"][1] <= 2 or info["bbox"][0] + info["bbox"][2] >= W - 2 or info["bbox"][1] + info["bbox"][3] >= H - 2):
-                slid_old |= dilate_(full.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0     # this bubble is finished: the English-outline passes must not redraw or wipe around it
-            a[_sy, _sx] = np.where(_zm, 0.0, a[_sy, _sx])          # only the blocks that were moved are re-laid below; every other block stays exactly where it was
+                slid_old |= dilate_(full.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0
+            a[_sy, _sx] = np.where(_zm, 0.0, a[_sy, _sx])
             a[_sy, _sx] = np.where(_sm, (_al[_sy, _sx] * inner[_sy, _sx]), a[_sy, _sx])
-        # a small coloured picture inside the bubble (a face icon, say) is artwork: it stays as the colour page has it, and the English page's version of it is not copied
         _keep_art = None
         try:
             _ys_, _xs_ = nonzero_(inner)
             _sl_ = (slice(_ys_.min(), _ys_.max() + 1), slice(_xs_.min(), _xs_.max() + 1))
             _cs_ = C_in[_sl_].astype(np.int16)
             _ch_ = max3(_cs_) - min3(_cs_)
-            _bt = (_ch_ >= 25) & (_ch_ <= 90) & (_cs_.mean(axis=2) >= 170) & (_cs_[..., 2] >= _cs_[..., 1]) & (_cs_[..., 1] >= _cs_[..., 0]) & inner[_sl_]      # pale warm colour (skin), not coloured lettering
+            _bt = (_ch_ >= 25) & (_ch_ <= 90) & (_cs_.mean(axis=2) >= 170) & (_cs_[..., 2] >= _cs_[..., 1]) & (_cs_[..., 1] >= _cs_[..., 0]) & inner[_sl_]
             if sum_(_bt) >= 400:
                 _n2, _l2, _s2, _ = components_(_bt.astype(np.uint8), connectivity=8)
                 _kp = np.zeros(_bt.shape, np.uint8)
@@ -10050,12 +10910,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                         _bx2, _by2, _bw2, _bh2 = _s2[_j, 0], _s2[_j, 1], _s2[_j, 2], _s2[_j, 3]
                         _drk = (_cs_[max(0, _by2 - 10):_by2 + _bh2 + 10, max(0, _bx2 - 6):_bx2 + _bw2 + 6].mean(axis=2) < 110)
                         _cm_ = (_l2[_by2:_by2 + _bh2, _bx2:_bx2 + _bw2] == _j).astype(np.uint8)
-                        if cv2.distanceTransform(np.pad(_cm_, 2), cv2.DIST_L2, 3).max() < 7.0:      # a picture's skin is a solid area; the pale halo round a coloured glyph's strokes is a thin line
+                        if cv2.distanceTransform(np.pad(_cm_, 2), cv2.DIST_L2, 3).max() < 7.0:
                             continue
-                        if int(sum_(_drk)) < 0.04 * int(_s2[_j, cv2.CC_STAT_AREA]):      # a real little picture has dark hair / mouth / outline round its skin; a faint warm smudge on white paper does not
-                            continue     # the whole picture: hair, mouth, outline and the marks round it
+                        if int(sum_(_drk)) < 0.04 * int(_s2[_j, cv2.CC_STAT_AREA]):
+                            continue
                         _kp[max(0, _by2 - 37):_by2 + _bh2 + 14, max(0, _bx2 - 6):_bx2 + _bw2 + 14] = 1
-                if _kp.any() and float(mean_((_ch_[_kp > 0] >= 130))) >= 0.12:      # strong pure colour all through it: that is coloured sound-effect lettering, not a little picture
+                if _kp.any() and float(mean_((_ch_[_kp > 0] >= 130))) >= 0.12:
                     _kp[:] = 0
                 if _kp.any():
                     _kp = _kp > 0
@@ -10068,14 +10928,14 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         if _keep_art is not None:
             a[_keep_art] = 0.0
         if n_ink and sum_((ink_hard[_fb] & _inb & e_union[_fb])) >= 0.6 * n_ink:
-            a[_fb][~e_union[_fb]] = 0.0          # colour bubble bigger than the English one: ignore what lies beyond it
-            if _slide is not None:                      # lettering that was moved to fit is judged by its new place
+            a[_fb][~e_union[_fb]] = 0.0
+            if _slide is not None:
                 _sy, _sx, _sm = _slide[0], _slide[1], _slide[2]
                 _keepm = _sm if _keep_art is None else (_sm & ~_keep_art[_sy, _sx])
                 a[_sy, _sx] = np.where(_keepm, (_al[_sy, _sx] * inner[_sy, _sx]), a[_sy, _sx])
         region = inner if _keep_art is None else (inner & ~_keep_art)
         if ring_dark < 0.74 and n_ink >= 60 and not any(_dd is not None and float(mean_((_dd > 0)[full > 0])) > 0.95 for _dd in _dents) and not (info["bbox"][2] >= 380 and 50 <= info["bbox"][3] <= 100):
-            try:       # Japanese that is only partly inside this patch (a sign, lettering with a white halo on artwork): English on top of half of it would be a mess
+            try:
                 _bx, _by, _bw, _bh = info["bbox"]
                 _slj = (slice(max(0, _by - 14), min(H, _by + _bh + 14)), slice(max(0, _bx - 14), min(W, _bx + _bw + 14)))
                 _cg = cv2.cvtColor(C_in[_slj], cv2.COLOR_BGR2GRAY)
@@ -10108,7 +10968,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 fault()
                 if tracing():
                     say("JPERR", _e)
-        try:           # crumbs of the English artwork (a hair tip, a screentone dot) far from any lettering, where the colour page has nothing: not text
+        try:
             _bx, _by, _bw, _bh = info["bbox"]
             _slc = (slice(_by, _by + _bh), slice(_bx, _bx + _bw))
             _nc9, _lc9, _sc9, _ = components_((a[_slc] > 0.25).astype(np.uint8), connectivity=8)
@@ -10121,10 +10981,10 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     continue
                 _rim = (full[_slc] > 0) & ~(erode_(np.pad((full[_slc] > 0).astype(np.uint8), 1), np.ones((91, 91), np.uint8))[1:-1, 1:-1] > 0)
                 if float(mean_(_rim[_po])) >= 0.85:
-                    a[_slc][dilate_(_po.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 0.0      # a run of the English bubble's own outline, not lettering
+                    a[_slc][dilate_(_po.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0] = 0.0
                     if tracing():
                         say("OUTL", "", info["bbox"], _w9o, _h9o, _a9o)
-            for i in range(1, min(_nc9, 3000)):               # a short stretch of the English bubble's own outline (or panel frame) that fell inside the colour bubble: the ink runs on far beyond it on the English page
+            for i in range(1, min(_nc9, 3000)):
                 _w9o, _h9o, _a9o = int(_sc9[i, 2]), int(_sc9[i, 3]), int(_sc9[i, 4])
                 if not (28 <= max(_w9o, _h9o) < 90) or _a9o > 7 * max(_w9o, _h9o) or max(_w9o, _h9o) < 3.5 * min(_w9o, _h9o):
                     continue
@@ -10157,14 +11017,14 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     _md9 = float(np.percentile(list(_dtl.values()), 60))
                     _fat = np.isin(_lc9, [i for i, d_ in _dtl.items() if d_ >= 0.65 * _md9])
                     _nfat = dilate_(_fat.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (61, 61))) > 0
-                    _cdk = dilate_((cv2.cvtColor(C_in[_slc], cv2.COLOR_BGR2GRAY) < 150).astype(np.uint8), np.ones((13, 13), np.uint8)) > 0       # (a motion line that the colour page draws too is artwork)
+                    _cdk = dilate_((cv2.cvtColor(C_in[_slc], cv2.COLOR_BGR2GRAY) < 150).astype(np.uint8), np.ones((13, 13), np.uint8)) > 0
                     _cdk2 = dilate_(_cdk.astype(np.uint8), np.ones((45, 45), np.uint8)) > 0
-                    def _tex9(i):                                 # screentone is full of little holes, a drawn line is solid
+                    def _tex9(i):
                         _pq = np.pad((_lc9[_sc9[i, 1]:_sc9[i, 1] + _sc9[i, 3], _sc9[i, 0]:_sc9[i, 0] + _sc9[i, 2]] == i).astype(np.uint8), 6)
                         return float(sum_(_pq)) / max(1.0, float(sum_(morph_(_pq, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))))) < 0.78
                     _ton = [i for i, d_ in _dtl.items() if d_ < 0.5 * _md9 and d_ < 3.2 and not _nfat[_lc9 == i].any()
                             and (_tex9(i) or (float(mean_(_cdk[_lc9 == i])) < 0.35 and not (max(_sc9[i, 2], _sc9[i, 3]) >= 25 and _sc9[i, 4] <= 7 * max(_sc9[i, 2], _sc9[i, 3]) and _cdk2[_lc9 == i].any())))]
-                    if _ton:                                      # a scrap of the English page's screentone / hatching away from the lettering, and the crumbs of the same scrap beside it
+                    if _ton:
                         _tz9 = dilate_(np.isin(_lc9, _ton).astype(np.uint8), np.ones((71, 71), np.uint8)) > 0
                         _nf2 = dilate_(_fat.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) > 0
                         _ton += [i for i in range(1, _nc9) if i not in _ton and _sc9[i, 4] < 400 and max(_sc9[i, 2], _sc9[i, 3]) < 40 and _tz9[_lc9 == i].any() and not _nf2[_lc9 == i].any()
@@ -10181,7 +11041,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                         if _nearl[_py, _px] or _cdark[_py, _px]:
                             continue
                         if i in _dots and sum(1 for j in _dots if j != i and abs(_sc9[j, 0] - _sc9[i, 0]) <= 45 and abs(_sc9[j, 1] - _sc9[i, 1]) <= 45 and 0.5 <= _sc9[j, 4] / _sc9[i, 4] <= 2.0) >= 1:
-                            continue                         # "..." on its own
+                            continue
                         _cmx = dilate_((_lc9 == i).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                         a[_slc][_cmx & ~_bigl] = 0.0
                         if tracing():
@@ -10202,7 +11062,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             _own5 = int(sum_(_fp))
             _dirty5 = int(sum_((_fp & ((gray_in[_fb] < 150) | (chr_in[_fb] >= 80)))))
             _used_ids.update(int(v) for v in np.unique(lab_ink[_wy, _wx][_Tm[_wy, _wx] & _trust]))
-            if _exp5 > 1500 and _got5 < 0.15 * _exp5 and _own5 >= 12000:      # a white path or sky running through the drawing: the lettering near it belongs to other shapes
+            if _exp5 > 1500 and _got5 < 0.15 * _exp5 and _own5 >= 12000:
                 if tracing():
                     say("NOTMINE", "", info["bbox"], round(_got5 / _exp5, 2), int(_exp5), _own5, _dirty5)
                 skipped.append({**info, "why": "white area of the drawing, the lettering beside it is not in it"})
@@ -10214,12 +11074,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     pass; say("JUNK", "", info["bbox"], round(_jnk5 / _exp5, 2), int(_exp5), _own5, _dirty5, info.get("outline"))
                 _ti5 = np.unique(lab_ink[_wy, _wx][_Tm[_wy, _wx] & _trust]); _ti5 = _ti5[_ti5 > 0]
                 _alld = False
-                if len(_ti5) >= 5 and _exp5 < 500:             # nothing but screentone dots of a sound effect: small specks scattered in both directions (a row of full stops lies in one line)
+                if len(_ti5) >= 5 and _exp5 < 500:
                     _ct5 = np.stack([st_ink[_ti5, 0] + st_ink[_ti5, 2] / 2.0, st_ink[_ti5, 1] + st_ink[_ti5, 3] / 2.0], axis=1)
                     _alld = float(mean_((st_ink[_ti5, cv2.CC_STAT_AREA] < 110))) >= 0.7 and int(st_ink[_ti5, cv2.CC_STAT_AREA].max()) < 400 and float(np.sqrt(max(0.0, np.linalg.eigvalsh(np.cov((_ct5 - _ct5.mean(axis=0)).T))[0]))) > 4.0
                 if tracing():
                     say("  specks", [int(st_ink[i, 4]) for i in _ti5][:20], _alld)
-                _shr = bool(_plans) and min(_p["sc"] for _p in _plans) < 0.9 and _jnk5 > 0.5 * _exp5 and _own5 < 15000 and _dirty5 >= 0.1 * _own5       # words that run on over the black beside the patch
+                _shr = bool(_plans) and min(_p["sc"] for _p in _plans) < 0.9 and _jnk5 > 0.5 * _exp5 and _own5 < 15000 and _dirty5 >= 0.1 * _own5
                 if _alld or _shr:
                     skipped.append({**info, "why": "the English words are not wholly on this white patch (left for you rather than half-done)"})
                     art_text.append(full); _leave.append(full)
@@ -10241,7 +11101,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             if base_out is not None:
                 base_out[_keep_art] = C_in[_keep_art]
         try:
-            # text only: a thin line that runs the whole width/height of the white area is the English box's own frame, not lettering
             _ry2, _rx2 = nonzero_(region)
             if len(_ry2) and int(sum_(region)) >= 0.9 * (int(_ry2.max()) - int(_ry2.min()) + 1) * (int(_rx2.max()) - int(_rx2.min()) + 1):
                 _s2 = (slice(int(_ry2.min()), int(_ry2.max()) + 1), slice(int(_rx2.min()), int(_rx2.max()) + 1))
@@ -10259,12 +11118,10 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         except Exception:  # noqa: BLE001
             fault()
             pass
-        # the white between the panels, not a bubble (only a page number stands in it): nothing but that spot is touched, so sound effects that cross the gutter stay whole
         if info["bbox"][2] * info["bbox"][3] > 0.05 * H * W and _fa7 < 0.3 * info["bbox"][2] * info["bbox"][3]:
             region = region & (dilate_((a > 0.02).astype(np.uint8), np.ones((61, 61), np.uint8)) > 0)
         out[region] = (fill[None, :] * (1.0 - a[region][:, None])).astype(np.uint8)
         if _slide is not None or fit_zone[full > 0].any():
-            # old Japanese lettering that sits in the rim between this bubble's inner area and its outline (a ruby character at a narrow tip, say): small isolated ink bits wholly inside the white shape
             try:
                 _ry, _rx = nonzero_(full)
                 _rs = (slice(max(0, _ry.min() - 2), _ry.max() + 3), slice(max(0, _rx.min() - 2), _rx.max() + 3))
@@ -10291,7 +11148,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             base_out[region] = fill.astype(np.uint8)
         _loose = ring_dark < 0.45; _capd = False
         if n_ink >= 200 and hole < 0.1 and _slide is None or (n_ink >= 200 and _slide is not None and not _refit and hole < 0.1):
-            try:        # the white patch fades into a pale gradient (a caption panel tinted towards the bottom): finish the words over the smooth tint
+            try:
                 if _flat is None:
                     _gsm = np.abs(cv2.Laplacian(cv2.GaussianBlur(gc, (0, 0), 1.5).astype(np.float32), cv2.CV_32F))
                     _flat = ((gc >= 185) & (dilate_(_gsm, np.ones((5, 5), np.uint8)) < 2.5)) | ((gc >= 222) & (_gsm < 12))
@@ -10313,12 +11170,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     _exg = _cmg & ~inner
                     _nx = int(sum_(_exg))
                     _okg = False
-                    if _nx >= 40 and not covered[_exg].any() and len(_idsg) >= 6 and int(sum_((_cmg & inner))) >= 0.35 * int(sum_(_cmg)):       # a caption written across pale skin / cloth and the white beside it: the words are finished over the pale colour, never over dark drawing
+                    if _nx >= 40 and not covered[_exg].any() and len(_idsg) >= 6 and int(sum_((_cmg & inner))) >= 0.35 * int(sum_(_cmg)):
                         _lit = (gc[_exg] >= 135) & (_gsm[_exg] < 40)
                         if tracing():
                             say("SKIN", "", info["bbox"], _nx, round(float(mean_((gc[_exg] >= 135))), 3), round(float(mean_(_lit)), 3), "dark", round(float(mean_((gc[_exg] < 90))), 3), "ring", round(ring_dark, 2), "ids", len(_idsg), "in", round(float(sum_((_cmg & inner)) / max(1, sum_(_cmg))), 2))
                         _okg = ring_dark < 0.45 and float(mean_((gc[_exg] >= 135))) >= 0.93 and float(mean_((gc[_exg] < 90))) <= 0.05
-                    if _okg and _slide is None:                   # move the caption a little to where the most of it stands on the blank patch
+                    if _okg and _slide is None:
                         _cy9, _cx9 = nonzero_(_cmg)
                         _by9 = (slice(max(0, _cy9.min() - 60), min(H, _cy9.max() + 61)), slice(max(0, _cx9.min() - 60), min(W, _cx9.max() + 61)))
                         _cost = 255.0 - gc[_by9].astype(np.float32) + 160.0 * (gc[_by9] < 110) + 160.0 * covered[_by9]
@@ -10353,17 +11210,15 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 fault()
                 if tracing():
                     say("GRADERR", _e)
-        _pt, _pf = (165, 0.6) if _loose else (240, 0.97)       # a real bubble: only finish letters over PURE white paper (a spike edge hidden by artwork), never over art
+        _pt, _pf = (165, 0.6) if _loose else (240, 0.97)
         if n_ink >= 20 and hole < 0.1 and _slide is None and not _capd:
-            # a loose caption that sits on a white cloud / pale patch rather than in a real bubble: the patch is only as big as the cloud, so letters that
-            # run over its edge would be cut. Finish those whole letters over the surrounding artwork (never over dark linework or another bubble).
             _ids = np.unique(lab_ink[_fb][_inb & ink_hard[_fb]])
             _ids = _ids[_ids > 0]
             if len(_ids):
                 _tot = st_ink[_ids, cv2.CC_STAT_AREA].astype(np.float64)
                 _ins = np.bincount(lab_ink[_fb][_inb & ink_hard[_fb]].ravel(), minlength=n_lab)[_ids].astype(np.float64)
                 _ids = _ids[((_ins / np.maximum(_tot, 1)) >= 0.25) & ((_tot > 5000) | (np.maximum(st_ink[_ids, cv2.CC_STAT_WIDTH], st_ink[_ids, cv2.CC_STAT_HEIGHT]) <= 150))]
-                if len(_ids):                      # ... and the letters standing right beside them in the same word (a T whose bar only just touches the patch)
+                if len(_ids):
                     _nb = dilate_(has_ids(lab_ink, st_ink, _ids).astype(np.uint8), np.ones((17, 17), np.uint8)) > 0
                     _more = np.unique(lab_ink[_nb & ink_hard])
                     _more = _more[_more > 0]
@@ -10372,14 +11227,14 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     _okm = (_mh <= 1.8 * _hh.max()) & (_mh >= 0.4 * _hh.min()) & (st_ink[_more, cv2.CC_STAT_AREA] <= 4 * st_ink[_ids, cv2.CC_STAT_AREA].max())
                     _ids = np.union1d(_ids, _more[_okm])
                     _wx9, _hx9 = st_ink[_ids, cv2.CC_STAT_WIDTH].astype(np.float64), st_ink[_ids, cv2.CC_STAT_HEIGHT].astype(np.float64)
-                    _ids = _ids[~(((np.maximum(_wx9, _hx9) > 90) & (st_ink[_ids, cv2.CC_STAT_AREA] < 9 * (_wx9 + _hx9))) | ((np.maximum(_wx9, _hx9) > 50) & (st_ink[_ids, cv2.CC_STAT_AREA] < 4 * (_wx9 + _hx9))))]       # a run of the English bubble's outline is not a letter
+                    _ids = _ids[~(((np.maximum(_wx9, _hx9) > 90) & (st_ink[_ids, cv2.CC_STAT_AREA] < 9 * (_wx9 + _hx9))) | ((np.maximum(_wx9, _hx9) > 50) & (st_ink[_ids, cv2.CC_STAT_AREA] < 4 * (_wx9 + _hx9))))]
                 if len(_ids):
                     _cm = dilate_(has_ids(lab_ink, st_ink, _ids).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                     _ex = _cm & ~inner & ~covered & (gc >= _pt)
                     _ysx, _xsx = nonzero_(_cm)
                     _wn = (slice(max(0, _ysx.min() - 20), _ysx.max() + 21), slice(max(0, _xsx.min() - 20), _xsx.max() + 21))
                     _rg = (_cm[_wn] > 0) & ~(inner[_wn])
-                    if _ex.any() and _rg.any() and float(mean_((gc[_wn][_rg] >= _pt))) >= _pf:       # only over pale sky / paper, never over artwork
+                    if _ex.any() and _rg.any() and float(mean_((gc[_wn][_rg] >= _pt))) >= _pf:
                         out[_ex] = (out[_ex].astype(np.float32) * (1.0 - alpha[_ex][:, None])).astype(np.uint8)
                         text_layer[_ex] = np.maximum(text_layer[_ex], alpha[_ex].astype(np.float32))
         covered |= inner
@@ -10410,13 +11265,13 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'main pass over the bubbles')
     _Tm = _al = _cmg = _e_union_d = _eu_d = _ex = _exg = _flat = _gsm = _inm = _nb = _nbg = _near_hard = _near_in = _rg4 = _seen = _tgt = _tl5 = _white_C = _wide = a = c_ink_d = e_union = gray_in = None
 
-    if _leave:                                                    # patches left alone on purpose: the passes that work from the English page's bubbles leave them alone too
+    if _leave:
         def _left9(em_):
             em_ = em_ > 0; _ea9 = float(sum_(em_))
             for _v in _leave:
                 if float(sum_((em_ & (_v > 0)))) < 0.35 * min(_ea9, float(sum_((_v > 0)))):
                     continue
-                if id(_v) in _nolet:                              # only a fragment of the bubble was white, so no lettering was found in the fragment: judge the whole bubble instead
+                if id(_v) in _nolet:
                     _yy9, _xx9 = nonzero_(em_)
                     _sl9 = (slice(_yy9.min(), _yy9.max() + 1), slice(_xx9.min(), _xx9.max() + 1))
                     _nq9, _, _sq9, _ = components_((ink_hard & (erode_(em_.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0))[_sl9].astype(np.uint8), connectivity=8)
@@ -10434,7 +11289,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         for _dm in _dents:
             _dy, _dx = nonzero_(_dm)
             if not covered[_dy, _dx].any():
-                continue                                                  # that bubble was left alone in the end
+                continue
             _sl9 = (slice(max(0, _dy.min() - 14), _dy.max() + 15), slice(max(0, _dx.min() - 14), _dx.max() + 15))
             _w9 = dilate_(_dm[_sl9], np.ones((13, 13), np.uint8)) > 0
             _ch9 = max3(C_in[_sl9]).astype(np.int16) - min3(C_in[_sl9])
@@ -10450,8 +11305,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             say("DENTSWEEP", _e)
     mark(out, 'dents given back')
 
-    # Coloured lettering (a red sound effect, say) whose strokes run into the bubble's outline sits partly outside the white patch, so the fill leaves bits of it.
-    # Such strokes lie on white paper: a dark-red / saturated component whose surroundings are mostly white (or the bubble's dark outline) is lettering, not art.
     try:
         _sat = ((max3(C).astype(np.int16) - min3(C)) >= 60) & (gc < 150)
         for full, fill in accepted_fills:
@@ -10485,8 +11338,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'coloured lettering sweep')
     _sat = None
 
-    # Whatever dark mark is still inside a lettered white patch where the English page has no lettering is a leftover of the old text (a stroke tip that
-    # ran into the outline, say). Small ones only; the picture-keeping rule above already protected real artwork.
     try:
         _near_e = dilate_(ink_hard.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
         _gout = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
@@ -10502,7 +11353,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     mm = np.zeros((H, W), bool)
                     mm[sl] = ll == i
                     out[dilate_(mm.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = fill.astype(np.uint8)
-        # tiny dark or red specks that are exactly as the colour page had them, sitting on white paper beside the lettered patch: old lettering tips
         _unch = (np.abs(out.astype(np.int16) - C_in.astype(np.int16)).sum(axis=2) < 30)
         _chr = max3(out).astype(np.int16) - min3(out)
         _spk = (((_gout < 110) & (_chr < 60)) | ((_chr >= 90) & (_gout < 170))) & _unch & ~covered_keep & ~(dilate_((text_layer > 0.02).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
@@ -10524,7 +11374,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     if float(mean_(zone3[mm > 0])) < 0.9 or _art_here[mm > 0].any():
                         continue
                     if int(sum_(((dilate_(mm, np.ones((7, 7), np.uint8)) > 0) & covered[sl]))) < 8:
-                        continue                            # a leftover touches the wiped part of the patch; lettering elsewhere is left alone
+                        continue
                     ring_ = (dilate_(mm, np.ones((9, 9), np.uint8)) > 0) & (mm == 0)
                     if float(mean_((_gout[sl][ring_] >= 225))) >= 0.75:
                         m3 = np.zeros((H, W), bool)
@@ -10537,10 +11387,10 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     _am = _chr = _gout = _near_e = _spk = _unch = covered_keep = None
 
     _fas = [(_fa > 0, int(sum_((_fa > 0))), _box_of(_fa)) for _fa, _ in accepted_fills] if art_text else []
-    for full in art_text:                          # undo the pre-clean there (it may have wiped part of the lettering)
+    for full in art_text:
         m_ = dilate_(full, np.ones((3, 3), np.uint8)) > 0
         _am9 = int(sum_((full > 0)))
-        for _fa, _fn, _fq in _fas:                 # ... but never inside a bigger bubble that has been lettered (the loop of a Japanese character is a small white patch of its own)
+        for _fa, _fn, _fq in _fas:
             if _fq and _fn > 1.5 * _am9:
                 _fq = (slice(_fq[1], _fq[3]), slice(_fq[0], _fq[2]))
                 m_[_fq] &= ~_fa[_fq]
@@ -10550,8 +11400,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'patches of artwork put back')
     _fa = _fas = art_text = None
 
-    # Japanese strokes cut by a bubble's outline (e.g. the second line of a note, half hidden by the panel border) fall outside
-    # the white patch, so the fill above misses them. They are dark, neutral and absent from the English page.
     if leftover_bits:
         c_dark = (max3(C).astype(np.int16) - min3(C) < 48) & (gc < 110)
         e_near = dilate_(ink_hard.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0
@@ -10559,13 +11407,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             ys_, xs_ = nonzero_(full)
             y0_, y1_, x0_, x1_ = max(0, ys_.min() - 24), ys_.max() + 25, max(0, xs_.min() - 24), xs_.max() + 25
             sl = (slice(y0_, y1_), slice(x0_, x1_))
-            zone_ = (morph_(full[sl], cv2.MORPH_CLOSE, np.ones((45, 45), np.uint8)) > 0) & (full[sl] == 0) & ~covered[sl]   # notches in the patch only
-            zone_ |= (full[sl] > 0) & ~covered[sl]                    # ... and the thin band the wipe keeps back from the outline
+            zone_ = (morph_(full[sl], cv2.MORPH_CLOSE, np.ones((45, 45), np.uint8)) > 0) & (full[sl] == 0) & ~covered[sl]
+            zone_ |= (full[sl] > 0) & ~covered[sl]
             _wide_ = (dilate_(full[sl], np.ones((13, 13), np.uint8)) > 0) & ~covered[sl]
             cand_ = (c_dark[sl] & ~e_near[sl] & zone_).astype(np.uint8)
             if not cand_.any():
                 continue
-            # tiny specks of old lettering that ride on the bubble's outline: small isolated dark components just outside the white patch
             _sp = (c_dark[sl] & ~e_near[sl] & _wide_ & ~zone_).astype(np.uint8)
             if _sp.any():
                 _ns, _ls, _ss, _ = components_(_sp, connectivity=8)
@@ -10574,7 +11421,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                         _mm = np.zeros((H, W), bool)
                         _mm[sl] = _ls == _i
                         _ring = (dilate_(_mm.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0) & ~_mm
-                        if float(mean_((gc[_ring] >= 200))) >= 0.5:        # sits on white paper, not on artwork
+                        if float(mean_((gc[_ring] >= 200))) >= 0.5:
                             out[dilate_(_mm.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = fill.astype(np.uint8)
                             leftover_n += 1
             nn, ll, ss, _ = components_(cand_, connectivity=8)
@@ -10588,12 +11435,9 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'Japanese strokes outside the white')
     c_dark = e_near = m_ = None
 
-    # Caption boxes on a flat dark panel (white box on a black panel in the B/W scan, navy in the colour page). The colour
-    # page may hold a different, leftover box there. First that old box is filled with the panel's own flat colour (measured
-    # right around it), then the English box is placed with its lettering, with a dark outline like the old box had.
     dark_box_px = 0
     for em_full, _ea, _ef in (e_good if dark_boxes else []):
-        ex, ey, ew_, eh_ = cv2.boundingRect(em_full)
+        ex, ey, ew_, eh_ = rect_(em_full)
         if ew_ * eh_ > 0.15 * H * W:
             continue
         pad = 45
@@ -10606,9 +11450,9 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             continue
         cn_e, _ = cv2.findContours((e_sub > 0).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not cn_e or float(sum_((e_sub > 0)) / max(1.0, cv2.contourArea(cv2.convexHull(max(cn_e, key=cv2.contourArea))))) < 0.9:
-            continue                                      # boxes only (smooth, nearly rectangular), not speech bubbles with tails
+            continue
         if float(sum_((e_sub > 0))) < 0.9 * ew_ * eh_:
-            continue                                      # a round or cut-off bubble is not a caption box: it must not become a white rectangle
+            continue
         ring = (dilate_(e_sub, np.ones((31, 31), np.uint8)) > 0) & ~(dilate_(e_sub, np.ones((9, 9), np.uint8)) > 0)
         cs, gs = C[sl], gc[sl]
         dark = ring & (gs < 110)
@@ -10621,11 +11465,10 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         P = np.median(cs[dark][sel], axis=0)
         if 0.114 * P[0] + 0.587 * P[1] + 0.299 * P[2] >= 110:
             continue
-        near_all = max3(np.abs(C.astype(np.int16) - P[None, None, :])) <= 24        # panel colour, whole page
+        near_all = max3(np.abs(C.astype(np.int16) - P[None, None, :])) <= 24
         if float(mean_(near_all[sl][ring])) < 0.45:
             continue
         white_all = _white(C, white_thr) > 0
-        # leftover old boxes of this panel: white regions with a dark outline, sitting in the panel colour, next to the new box
         near_new = dilate_(em_full, np.ones((61, 61), np.uint8)) > 0
         erase = np.zeros((H, W), bool)
         ow, ocol = [], []
@@ -10638,7 +11481,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             if not ring2.any() or float(mean_(near_all[ring2])) < 0.85:
                 continue
             dark_band = band & (gc < 110) & ~near_all
-            erase |= (cf > 0) | (band & ~near_all)         # the old box, its outline and the faint halo round it
+            erase |= (cf > 0) | (band & ~near_all)
             if int(sum_(dark_band)) > 0.3 * int(sum_(band)):
                 cn_o, _ = cv2.findContours((cf > 0).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
                 per = max(1.0, sum(cv2.arcLength(c, True) for c in cn_o))
@@ -10647,13 +11490,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         R = e_sub > 0
         ok = near_all[sl] | white_all[sl] | erase[sl] | (gs < 60)
         if float(mean_(ok[R])) < 0.95:
-            continue                                      # something else lies under the new box: leave it alone
+            continue
         out[erase] = P.astype(np.uint8)
         if base_out is not None:
             base_out[erase] = P.astype(np.uint8)
         sub_out, sub_alpha = out[sl], alpha[sl]
-        # a freshly drawn, straight-edged box (the English box's own edge is ragged): white inside, then the lettering
-        rx, ry, rw, rh = cv2.boundingRect(e_sub)
+        rx, ry, rw, rh = rect_(e_sub)
         rect = np.zeros(R.shape, bool)
         rect[ry:ry + rh, rx:rx + rw] = True
         txt_ok = erode_(e_sub, np.ones((5, 5), np.uint8)) > 0
@@ -10668,10 +11510,9 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             sub_out[frame] = oc
             if base_out is not None:
                 base_out[sl][frame] = oc
-            # soft edge: one pixel just outside and one just inside the frame at 50% opacity
             k3 = np.ones((3, 3), np.uint8)
-            soft = [(dilate_(outer, k3) > 0) & ~(outer > 0),                  # outside the frame
-                    rect & ~(erode_(rect.astype(np.uint8), k3) > 0)]          # inside the frame (the box's outer pixel ring)
+            soft = [(dilate_(outer, k3) > 0) & ~(outer > 0),
+                    rect & ~(erode_(rect.astype(np.uint8), k3) > 0)]
             for ring_px in soft:
                 sub_out[ring_px] = (0.5 * sub_out[ring_px].astype(np.float32) + 0.5 * oc.astype(np.float32)).astype(np.uint8)
                 if base_out is not None:
@@ -10686,35 +11527,30 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         dark_box_px += int(sum_(R))
     mark(out, 'dark caption boxes')
 
-    # the old coloured lettering: a small coloured shape standing on white paper. The passes below that put artwork back must never bring it back
     _oldlt = np.zeros((H, W), bool)
     try:
         _ch0 = chr_in >= 45
         _n0, _l0, _s0, _ = components_(_ch0.astype(np.uint8), connectivity=8)
         _wh0 = min3(C_in) >= 215
-        _epap0 = (cv2.blur(ge, (9, 9)) >= 236) & ~(dilate_((ge < 190).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)                  # bare paper on the English page
+        _epap0 = (cv2.blur(ge, (9, 9)) >= 236) & ~(dilate_((ge < 190).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
         for _i in range(1, _n0):
             _x9, _y9, _w9, _h9, _a9 = [int(v) for v in _s0[_i]]
-            if not (12 <= _a9 <= 9000) or max(_w9, _h9) > 260 or (max(_w9, _h9) >= 30 and min(_w9, _h9) <= 6):       # (a ruled line is not lettering)
+            if not (12 <= _a9 <= 9000) or max(_w9, _h9) > 260 or (max(_w9, _h9) >= 30 and min(_w9, _h9) <= 6):
                 continue
             _sl = (slice(max(0, _y9 - 6), _y9 + _h9 + 6), slice(max(0, _x9 - 6), _x9 + _w9 + 6))
             _p9 = (_l0[_sl] == _i).astype(np.uint8)
             _r9 = (dilate_(_p9, np.ones((9, 9), np.uint8)) > 0) & ~(dilate_(_p9, np.ones((5, 5), np.uint8)) > 0)
             if not _r9.any() or float(mean_(_wh0[_sl][_r9])) < 0.55:
                 continue
-            # a hair strand or a collar has the page's black contour round it and grey tone on the English page; lettering has neither
             _dr9 = float(mean_((gc[_sl][_r9] < 110)))
-            if _dr9 < 0.06 or (_dr9 < 0.22 and float(mean_(_epap0[_sl][_p9 > 0])) >= 0.35 and float(gc[_sl][_p9 > 0].std()) < 14):       # (one flat ink; hair is shaded)
+            if _dr9 < 0.06 or (_dr9 < 0.22 and float(mean_(_epap0[_sl][_p9 > 0])) >= 0.35 and float(gc[_sl][_p9 > 0].std()) < 14):
                 _oldlt[_sl] |= dilate_(_p9, np.ones((5, 5), np.uint8)) > 0
     except Exception as exc_:  # noqa: BLE001
         fault()
         print("  (old lettering map skipped:", exc_, ")")
     _ch0 = _epap0 = _l0 = _wh0 = None
-    # Small floating labels on a flat dark panel (diagram pages): in the B/W scan each is a white halo with black lettering on a
-    # black panel; in the colour page the matching Japanese label sits on the panel with its own white halo. The old halo is
-    # filled with the panel's flat colour (measured on the page), then the English halo + lettering is copied in as it is.
     label_px = 0
-    label_zone = np.zeros((H, W), bool)          # labels copied together with their own white patch
+    label_zone = np.zeros((H, W), bool)
     if dark_boxes:
         dk = (gc < 110)
         qd = (C[dk] >> 4).astype(np.int32) if dk.any() else None
@@ -10725,7 +11561,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 sel_ = (qd[:, 0] * 256 + qd[:, 1] * 16 + qd[:, 2]) == km_
                 Pn = np.median(C[dk][sel_], axis=0)
                 near_p = max3(np.abs(C.astype(np.int16) - Pn[None, None, :])) <= 24
-                white_c = (_white(C, white_thr) > 0) | _oldlt        # (coloured lettering inside a label belongs to the label)
+                white_c = (_white(C, white_thr) > 0) | _oldlt
                 _cs8 = ((max3(C).astype(np.int16) - min3(C)) >= 30).astype(np.uint8)
                 _n8c, _l8c, _s8c, _ = components_(_cs8, connectivity=8)
                 for _i in range(1, _n8c):
@@ -10742,7 +11578,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     x_, y_, w_, h_, ar_ = st_[i_]
                     if ar_ < 600 or ar_ > 60000 or w_ > 0.45 * W or h_ > 0.45 * H:
                         continue
-                    _s8 = (slice(max(0, y_ - 32), y_ + h_ + 32), slice(max(0, x_ - 32), x_ + w_ + 32))              # (first in its own part of the page: most fall out here)
+                    _s8 = (slice(max(0, y_ - 32), y_ + h_ + 32), slice(max(0, x_ - 32), x_ + w_ + 32))
                     comp_ = ll_[_s8] == i_
                     ink_in = ink_hard[_s8] & (dilate_(comp_.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0)
                     if int(sum_((ink_in & ~comp_))) < 40:
@@ -10759,10 +11595,10 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     B = morph_(B.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8)) > 0
                     ringE = (dilate_(B.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0) & ~(dilate_(B.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0)
                     if not ringE.any() or float(mean_((ge[ringE] < 70))) < 0.75:
-                        continue                                  # not floating on a dark panel in the English page
+                        continue
                     _lq8 = [i for i in np.unique(lab_ink[ink_in]) if i > 0 and st_ink[i, 3] >= 9 and 20 <= st_ink[i, 4] <= 4000 and max(st_ink[i, 2], st_ink[i, 3]) <= 120]
                     if len(_lq8) < 2:
-                        continue                                  # white artwork on black without any lettering in it
+                        continue
                     _mh8 = float(np.median([st_ink[i, 3] for i in _lq8]))
                     _yb8, _xb8 = nonzero_(B)
                     _bx0, _bx1, _by0, _by1 = _xb8.min(), _xb8.max(), _yb8.min(), _yb8.max()
@@ -10772,21 +11608,20 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     if len(_more8) >= 1:
                         if tracing():
                             say("LABELCUT", "", int(x_), int(y_), int(w_), int(h_), len(_more8))
-                        continue                                  # the line of words runs on outside this label: half a label is worse than none
+                        continue
                     if any(int(sum_((B & (_v > 0)))) > 0.05 * int(sum_(B)) for _v in _leave):
-                        continue                                  # left alone on purpose
+                        continue
                     if int(sum_((B & covered))) > 0.05 * int(sum_(B)):
-                        continue                                  # already handled as a bubble / box
+                        continue
                     erase_pre = dilate_(white_c.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                     ringC = (dilate_(B.astype(np.uint8), np.ones((41, 41), np.uint8)) > 0) & ~(dilate_(B.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0)
                     if float(mean_(near_p[ringC])) < 0.6:
-                        continue                                  # the colour page has no such panel here
+                        continue
                     okp = near_p | white_c | erase_pre
                     if tracing():
                         say('LABEL', "", int(x_), int(y_), int(w_), int(h_), round(float(mean_(okp[B])), 3))
                     if float(mean_(okp[B])) < 0.93:
-                        continue                                  # artwork lies under it: leave it alone
-                    # the old Japanese label on this spot: white pieces (no lettering left after the pre-clean) that touch it
+                        continue
                     nlc, llc, stc, _ = components_((white_c & ~covered).astype(np.uint8), connectivity=8)
                     zone = dilate_(B.astype(np.uint8), np.ones((81, 81), np.uint8)) > 0
                     erase_ = np.zeros((H, W), bool)
@@ -10801,7 +11636,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     out[erase_ & ~covered] = Pn.astype(np.uint8)
                     if base_out is not None:
                         base_out[erase_ & ~covered] = Pn.astype(np.uint8)
-                    Bp = B & (okp | erase_) & ~covered            # never over coloured lines / artwork
+                    Bp = B & (okp | erase_) & ~covered
                     out[Bp] = (255.0 * (1.0 - alpha[Bp][:, None])).astype(np.uint8)
                     label_zone |= Bp
                     text_layer[Bp] = np.maximum(text_layer[Bp], alpha[Bp].astype(np.float32))
@@ -10812,12 +11647,9 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'labels on dark panels')
     Bp = _cs8 = _l8c = dk = e_br = erase_ = erase_pre = ll_ = llc = mj = near_p = okp = qd = ringC = rj = sel_ = None
 
-    # Big lettering that spans a narrow bubble (and touches the outline on both sides) cuts the colour bubble's
-    # white region into separate pieces. The English bubble interior tells us they are one bubble: fill only the
-    # GAPS between the pieces, and only inside the English bubble, so nothing outside it is ever painted.
     reunited_px = 0
     for em_full, _ea, _ef in (e_good if reunite else []):
-        ex, ey, ew_, eh_ = cv2.boundingRect(em_full)
+        ex, ey, ew_, eh_ = rect_(em_full)
         sl = (slice(max(0, ey - 5), ey + eh_ + 5), slice(max(0, ex - 5), ex + ew_ + 5))
         e_int = em_full[sl] > 0
         e_in = erode_(em_full[sl], np.ones((5, 5), np.uint8)) > 0
@@ -10828,26 +11660,26 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             if n_c >= 150 and int(sum_((sub & e_int))) >= 0.6 * n_c:
                 pieces.append(sub)
         if len(pieces) < 2 or len(pieces) > 5:
-            continue                                      # only bubbles that really are split into separate pieces
+            continue
         if float(np.median(gc[sl][e_in])) < 150:
-            continue                                      # a dark panel (white halo around lettering on dark art), not a paper bubble
+            continue
         if not any(int(sum_(((am[sl] > 0) & e_int))) >= 0.6 * int(sum_((am[sl] > 0))) for am in accepted_text_masks):
-            continue                                      # and only around a bubble that already got English text
+            continue
         union = np.logical_or.reduce(pieces)
         if int(sum_(e_int)) > 2.2 * int(sum_(union)):
-            continue                                      # the English region is far bigger than the pieces: a panel background, not a bubble
+            continue
         kk = int(np.clip(0.35 * min(ew_, eh_), 15, 61)) | 1
         closed = morph_(union.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kk, kk))) > 0
         if int(sum_((closed & ~union))) > 0.5 * int(sum_(union)):
-            continue                                      # that would add far too much: not a simple split bubble
+            continue
         hsv_s = cv2.cvtColor(C[sl], cv2.COLOR_BGR2HSV)
-        letter0 = (gc[sl] < 130) | (hsv_s[..., 1] > 140) | (min3(C[sl]) >= white_thr)   # ink, vivid SFX colour, or white
+        letter0 = (gc[sl] < 130) | (hsv_s[..., 1] > 140) | (min3(C[sl]) >= white_thr)
         gap_px = closed & ~union & e_in
         if REUNITE_DEBUG:
             print('   reunite candidate', (ex, ey, ew_, eh_), 'pieces', len(pieces), 'gap', int(sum_(gap_px)), 'mid-tone fraction %.2f' % (int(sum_((gap_px & ~letter0))) / max(1, int(sum_(gap_px)))))
         if int(sum_(gap_px)) < 300 or int(sum_((gap_px & ~letter0))) > REUNITE_MAX_MID * int(sum_(gap_px)):
-            continue                                      # the gap holds mid-tone artwork (a crowd, a face), not just lettering
-        letter_d = dilate_(letter0.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0           # + anti-aliased halo
+            continue
+        letter_d = dilate_(letter0.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         todo = closed & e_in & ~covered[sl] & letter_d
         todo = todo & ~slid_old[sl]
         if int(sum_(todo)) < 40:
@@ -10862,18 +11694,14 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         reunited_px += int(sum_(todo))
     accepted_text_masks = cf = None
 
-    # English-guided completion: the English page's bubble has a complete outline, so it says exactly where the bubble
-    # is, even when big lettering in the colour bubble splits its white area into pieces. Where the colour page has a
-    # dark outline right on the English bubble's boundary (the same bubble, same size), any part of the interior not yet
-    # handled is wiped and receives the English lettering. Mid-tone artwork inside it means "not this bubble": skip.
     eguided_px = 0
     for em_full, _ea, _ef in (e_good if eguide else []):
-        ex, ey, ew_, eh_ = cv2.boundingRect(em_full)
+        ex, ey, ew_, eh_ = rect_(em_full)
         sl = (slice(max(0, ey - 8), ey + eh_ + 8), slice(max(0, ex - 8), ex + ew_ + 8))
         e_int = em_full[sl] > 0
         e_in = erode_(em_full[sl], np.ones((7, 7), np.uint8)) > 0
         if int(sum_(e_in)) < 300 or int(sum_(e_in)) > 0.04 * H * W:
-            continue                                      # tiny, or as big as a panel background: not a speech bubble
+            continue
         _dbg = lambda why, *v: EGUIDE_DEBUG and print('   e-guide', (ex, ey, ew_, eh_), why, *v)
         cn_e, _ = cv2.findContours(e_int.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not cn_e:
@@ -10884,19 +11712,19 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         if 205 <= float(_med0.min()) < white_thr:
             _tm0 = max3(np.abs(C[sl].astype(np.int16) - _med0[None, None, :])) <= 10
             _tint_paper = float(mean_(_tm0[e_in])) >= 0.5
-        if float(sum_(e_int) / max(1.0, cv2.contourArea(cv2.convexHull(c_big)))) < (0.7 if _tint_paper else 0.88):      # a pale-tinted bubble can't go through the normal (white-paper) path, so spiky ones are taken here too
+        if float(sum_(e_int) / max(1.0, cv2.contourArea(cv2.convexHull(c_big)))) < (0.7 if _tint_paper else 0.88):
             _dbg('skip: not a smooth bubble shape (spiky or full of notches)')
-            continue                                      # smooth bubbles only; spiky ones go through the normal path
-        band = (dilate_(em_full[sl], np.ones((7, 7), np.uint8)) > 0) & ~e_int      # the 3 px just outside the English bubble
+            continue
+        band = (dilate_(em_full[sl], np.ones((7, 7), np.uint8)) > 0) & ~e_int
         _ofr = float(mean_((gc[sl][band] < 120))) if band.any() else 0.0
-        _empty_paper = float(mean_((min3(C[sl])[e_in] >= white_thr))) >= 0.985      # the colour page has nothing at all inside this English bubble: blank white paper exactly where the English bubble is
+        _empty_paper = float(mean_((min3(C[sl])[e_in] >= white_thr))) >= 0.985
         if not band.any() or _ofr < (0.35 if _empty_paper else 0.6):
             _dbg('skip: colour outline on boundary only', round(_ofr, 2))
-            continue                                      # no matching dark outline in the colour page: not the same bubble
+            continue
         if int(sum_((ink_hard[sl] & e_in))) < 60:
-            continue                                      # an English region with no lettering in it is not a speech bubble
+            continue
         if float(np.median(gc[sl][e_in])) < 150:
-            continue                                      # dark panel: its Japanese lettering is outlined art, leave it for the user
+            continue
         todo = e_in & ~covered[sl]
         n_todo = int(sum_(todo))
         if n_todo < 60:
@@ -10905,7 +11733,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         white_c = min3(C[sl]) >= white_thr
         _bg = None
         _med = np.median(C[sl][e_in], axis=0)
-        if 205 <= float(_med.min()) < white_thr:                  # a bubble painted in the panel's pale tint (not pure white): that tint is its paper
+        if 205 <= float(_med.min()) < white_thr:
             _tm = max3(np.abs(C[sl].astype(np.int16) - _med[None, None, :])) <= 10
             if float(mean_(_tm[e_in])) >= 0.5:
                 white_c = white_c | _tm
@@ -10913,17 +11741,16 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         content = (todo & ~white_c) | (todo & ink_hard[sl])
         if int(sum_(content)) < 30:
             _dbg('skip: nothing to wipe/place', int(sum_(content)))
-            continue                                      # nothing left to wipe or to place
+            continue
         hsv_s = cv2.cvtColor(C[sl], cv2.COLOR_BGR2HSV)
-        # lettering = dark, or strongly coloured AND not light (a pale blue hair strand is artwork, a navy SFX is lettering)
         letter0 = (gc[sl] < 130) | ((hsv_s[..., 1] > 140) & (hsv_s[..., 2] < 190)) | white_c
         _letter_raw = letter0
-        letter0 = dilate_(letter0.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0       # + anti-aliased halo around lettering
-        _tint_guard = _bg is not None                          # in a tinted bubble the halo is not widened: a screentone / skin dot pattern next to it must stay exactly as it is
+        letter0 = dilate_(letter0.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        _tint_guard = _bg is not None
         if int(sum_((todo & ~letter0))) > min(0.12 * n_todo, 250) or int(sum_((todo & white_c))) < 0.4 * n_todo:
             _dbg('skip: mid-tone artwork', round(int(sum_((todo & ~letter0))) / n_todo, 2), 'white', round(int(sum_((todo & white_c))) / n_todo, 2))
-            continue                                      # mid-tone artwork in there: leave it alone
-        if _tint_guard:      # in a tinted bubble a screentone / skin dot pattern beside the lettering keeps its dots: many small separate dark dots close together are artwork, never leftover lettering
+            continue
+        if _tint_guard:
             _dkb = (gc[sl] < 150).astype(np.uint8)
             _nd, _ld, _sd, _ = components_(_dkb, connectivity=8)
             _small = np.zeros(_nd, bool); _small[1:] = _sd[1:, cv2.CC_STAT_AREA] <= 40
@@ -10931,8 +11758,8 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             _tex = cv2.blur(_dots, (25, 25)) > 0.06
             if _tex.any():
                 _texd = dilate_(_tex.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-                letter0 = (letter0 & ~_texd) | (_texd & (alpha[sl] > 0.25))        # the English letters themselves still land there, only the white halo is kept off the dots
-        todo = todo & letter0                              # only white paper and lettering; leave any artwork pixel alone
+                letter0 = (letter0 & ~_texd) | (_texd & (alpha[sl] > 0.25))
+        todo = todo & letter0
         todo = todo & ~slid_old[sl]
         sub_out, sub_alpha = out[sl], alpha[sl]
         _bgv = np.full(3, 255.0) if _bg is None else _bg.astype(np.float32)
@@ -10946,9 +11773,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         _dbg('APPLIED', n_todo)
     em_full = slid_old = white_c = None
 
-    # Tinted information panels (a table on a slightly yellow panel): the colour edition blanked the table's lettering and
-    # left white patches in the panel's tint. Fill the whole panel with its own tint, then place the English lettering on it
-    # (with a 1 px white edge). Only panels that contain such white patches AND have English lettering on them are touched.
     panel_px = 0
     if tint_panels:
         Ci = C.astype(np.int16)
@@ -10961,54 +11785,50 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             c0 = np.median(C[cr_mask], axis=0)
             k_h = cv2.getStructuringElement(cv2.MORPH_RECT, (301, 5))
             k_v = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 121))
-            # the panel = cream plus what lies between cream (and the speech boxes laid over it): a spot must be
-            # enclosed both sideways and up/down, so the white page margin beside the panel is never taken
             n_cv, lab_cv = labels_(covered.astype(np.uint8), connectivity=8)
             near_cr = dilate_(cr_mask.astype(np.uint8), np.ones((81, 81), np.uint8)) > 0
-            touch_ids = [i for i in np.unique(lab_cv[near_cr & covered]) if i > 0]          # only the boxes lying on this panel
+            touch_ids = [i for i in np.unique(lab_cv[near_cr & covered]) if i > 0]
             cov_here = np.isin(lab_cv, touch_ids)
             cm8 = (cr_mask | (dilate_(cov_here.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)).astype(np.uint8)
             closed = (morph_(cm8, cv2.MORPH_CLOSE, k_h) > 0) | (morph_(cm8, cv2.MORPH_CLOSE, k_v) > 0)
-            box = np.zeros((H, W), bool)                    # ...but never beyond the cream pieces' own outer bounds
+            box = np.zeros((H, W), bool)
             for i in keep_ids:
                 bx_, by_, bw__, bh__ = (int(v) for v in st_cr[i, :4])
                 box[max(0, by_ - 6):by_ + bh__ + 6, max(0, bx_ - 6):bx_ + bw__ + 6] = True
             closed &= box
             white_px = min3(C) >= 250
             patches = closed & white_px & ~covered
-            # blanked table cells look like wide, short white pills: need several of them, not just any white area
             n_pl, _, st_pl, _ = components_(patches.astype(np.uint8), connectivity=8)
             n_pills = sum(1 for i in range(1, n_pl)
                           if st_pl[i, cv2.CC_STAT_WIDTH] >= 50 and 12 <= st_pl[i, cv2.CC_STAT_HEIGHT] <= 90
                           and st_pl[i, cv2.CC_STAT_WIDTH] >= 2.2 * st_pl[i, cv2.CC_STAT_HEIGHT])
             blank_zone = np.zeros((H, W), bool)
-            _bx9 = [int(v) for v in cv2.boundingRect(closed.astype(np.uint8))] if n_pills >= 4 else [0, 0, 1, 1]
+            _bx9 = [int(v) for v in rect_(closed.astype(np.uint8))] if n_pills >= 4 else [0, 0, 1, 1]
             _pz9 = C[_bx9[1]:_bx9[1] + _bx9[3], _bx9[0]:_bx9[0] + _bx9[2]].astype(np.int16)
-            _art9 = float(mean_(((max3(_pz9) - min3(_pz9)) > 60)))           # a picture on a cream background is not an information panel
+            _art9 = float(mean_(((max3(_pz9) - min3(_pz9)) > 60)))
             if tracing():
                 say("PANEL", "", _bx9, n_pills, round(_art9, 3))
             if n_pills >= 4 and _art9 < 0.25 and int(sum_(patches)) >= 0.03 * int(sum_(closed)):
-                for i in keep_ids:                              # big blanked blocks (a whole paragraph / title) are holes in the cream piece: they belong to the panel too
+                for i in keep_ids:
                     cnts_, _ = cv2.findContours((lab_cr == i).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                     filled_ = np.zeros((H, W), np.uint8)
                     cv2.drawContours(filled_, cnts_, -1, 1, -1)
                     hw_ = (filled_ > 0) & box & (min3(C) >= 238) & ~cream & ~closed
                     n_h, lab_h, st_h, _ = components_(hw_.astype(np.uint8), connectivity=8)
-                    for j in range(1, n_h):                 # only big blank blocks; the art's small white highlights are left alone
+                    for j in range(1, n_h):
                         if st_h[j, cv2.CC_STAT_AREA] >= 1500:
                             _bz = (dilate_((lab_h == j).astype(np.uint8), np.ones((27, 27), np.uint8)) > 0) & box & (min3(C) >= 225)
                             closed |= _bz
                             blank_zone |= _bz
-                inside = erode_(closed.astype(np.uint8), np.ones((19, 19), np.uint8)) > 0     # keeps clear of the panel outline
-                strokes = (alpha > 0.15) & inside & ~covered & (min3(C) >= 130)      # the colour page's own black outlines are never painted over
-                strokes |= (alpha > 0.15) & inside & ~covered & blank_zone                 # ...except inside blanked text blocks, where dark specks are Japanese leftovers
-                # English strokes that belong to big linework (panel outline) are not lettering
+                inside = erode_(closed.astype(np.uint8), np.ones((19, 19), np.uint8)) > 0
+                strokes = (alpha > 0.15) & inside & ~covered & (min3(C) >= 130)
+                strokes |= (alpha > 0.15) & inside & ~covered & blank_zone
                 ids = np.unique(lab_ink[strokes & ink_hard])
                 big_ids = [i for i in ids if i > 0 and st_ink[i, cv2.CC_STAT_AREA] >= 12000]
                 if big_ids:
                     strokes &= ~np.isin(lab_ink, big_ids)
                 _used_ids.discard(0)
-                if _used_ids:                                    # letters that already stand in their bubble (and the frame drawn round them) are not laid on the panel a second time
+                if _used_ids:
                     _uc = np.array([(st_ink[i, 0] + st_ink[i, 2] / 2.0, st_ink[i, 1] + st_ink[i, 3] / 2.0) for i in _used_ids])
                     _dup = [i for i in np.unique(lab_ink[strokes & ink_hard]) if i > 0 and (int(i) in _used_ids or (st_ink[i, 2] >= 40 and st_ink[i, 3] >= 40 and int(sum_(((_uc[:, 0] > st_ink[i, 0]) & (_uc[:, 0] < st_ink[i, 0] + st_ink[i, 2]) & (_uc[:, 1] > st_ink[i, 1]) & (_uc[:, 1] < st_ink[i, 1] + st_ink[i, 3])))) >= 3))]
                     if _dup:
@@ -11016,11 +11836,10 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 if int(sum_((strokes & ink_hard))) >= 300:
                     n_b, lab_b, st_b, _ = components_(cov_here.astype(np.uint8), connectivity=8)
                     bigcov = np.isin(lab_b, [i for i in range(1, n_b) if st_b[i, cv2.CC_STAT_AREA] >= 70000])
-                    bigring = dilate_(bigcov.astype(np.uint8), np.ones((13, 13), np.uint8)) > 0       # a big speech box keeps its own white right up to its outline
+                    bigring = dilate_(bigcov.astype(np.uint8), np.ones((13, 13), np.uint8)) > 0
                     paintable = closed & ~covered & ~bigring & (white_px | cream | strokes | blank_zone)
                     out[paintable] = c0.astype(np.uint8)
                     mark(out, 'tinted panel: fill')
-                    # white pill-bubbles already laid over the panel (their lettering is done): tint their paper to the panel colour
                     n_pc, lab_pc, st_pc, _ = components_(cov_here.astype(np.uint8), connectivity=8)
                     pills = np.isin(lab_pc, [i for i in range(1, n_pc) if st_pc[i, cv2.CC_STAT_AREA] < 70000])
                     pills = erode_(pills.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
@@ -11047,7 +11866,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     a_t = np.where(strokes, alpha, 0.0).astype(np.float32)
                     halo = (dilate_((a_t > 0.3).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & inside & ~covered & (min3(C) >= 130)
                     base_px = out[halo].astype(np.float32)
-                    out[halo] = (base_px + (255.0 - base_px) * 1.0).astype(np.uint8)              # the 1 px white edge
+                    out[halo] = (base_px + (255.0 - base_px) * 1.0).astype(np.uint8)
                     mark(out, 'tinted panel: white edge')
                     out[strokes] = (np.where(halo[strokes][:, None], 255.0, c0[None, :]) * (1.0 - a_t[strokes][:, None])).astype(np.uint8)
                     mark(out, 'tinted panel: letters')
@@ -11057,8 +11876,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
 
     margin_px = 0
     if margin_text:
-        # Loose dialogue on the white page margin / gutter: English ink where the colour page is
-        # solid white for a 5x5 neighbourhood, away from bubbles.
         bright = erode_(_white(C, white_thr), np.ones((5, 5), np.uint8)) > 0
         cand = (ge < 110) & bright & ~covered
         n, lab, stats, _ = components_(cand.astype(np.uint8), connectivity=8)
@@ -11071,7 +11888,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         for g9_, is_ in own9_.items():
             y9_, h9_, w9_ = int(sg9_[g9_, 1]) + 10, int(sg9_[g9_, 3]) - 20, int(sg9_[g9_, 2]) - 40
             if len(is_) <= 4 and h9_ <= 0.022 * H and w9_ <= 0.05 * H and (y9_ > 0.86 * H or y9_ < 0.06 * H):
-                continue                                          # the page number of the English book
+                continue
             for i in is_:
                 keep |= lab == i
         keep = dilate_(keep.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
@@ -11081,9 +11898,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         margin_px = int(sum_(keep))
     mark(out, 'margin text')
 
-    # English bubbles that found no home in the colour page -> flag for review.
-    # Only regions that are blank white on the colour side count: that is where a bubble should
-    # have been accepted but was not. (Regions with colour artwork in them are just artwork.)
     cwhite = _white(C, white_thr) > 0
     unplaced = []
     unplaced_mask = np.zeros((H, W), bool)
@@ -11099,9 +11913,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                              "e_ink": int(sum_(e_ink))})
     cwhite = e_ink = None
 
-    # Lettering that sits directly on the artwork, outside any bubble (chapter titles, free dialogue, SFX):
-    # English-only ink = dark on the English page where the colour page has no linework. Screentone dots and
-    # hatching are rejected by size, stroke thickness and hole count, so only solid lettering survives.
     free_px = 0
     if free_text:
         c_near = dilate_((gc < 150).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
@@ -11109,7 +11920,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         cand = (ink_hard & ~c_near & ~skip).astype(np.uint8)
         cand = morph_(cand, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
         n_f, lab_f, st_f, _ = components_(cand, connectivity=8)
-        comps = []                                       # (bbox, mask) of bold, compact, hole-poor shapes
+        comps = []
         for i in range(1, n_f):
             x, y, w, h, ar = st_f[i]
             if ar < 250 or h < 14 or h > 0.5 * H or w > 0.6 * W:
@@ -11121,17 +11932,16 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 continue
             main = int(np.bincount(src_ids).argmax())
             if ar < 0.85 * st_ink[main, cv2.CC_STAT_AREA]:
-                continue                                  # a big part of this lettering sits on colour linework
+                continue
             if cv2.distanceTransform(sub, cv2.DIST_L2, 3).max() < 3.0:
-                continue                                  # thin strokes: linework, hatching
+                continue
             (_, _), (rw, rh), _ = cv2.minAreaRect(cv2.findNonZero(sub))
             if max(rw, rh) > 5.0 * max(1.0, min(rw, rh)):
-                continue                                  # long thin shape: a line, not a letter
+                continue
             cn, hier = cv2.findContours(sub, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
             if hier is not None and sum(1 for hh in hier[0] if hh[3] != -1) > 6:
-                continue                                  # many holes = a screentone blob
+                continue
             comps.append((x, y, w, h, sub))
-        # lettering comes in words: keep only groups of >= 3 similar-height shapes standing side by side
         parent = list(range(len(comps)))
 
         def find(i):
@@ -11160,7 +11970,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         if keep.any():
             core = dilate_(keep.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
             halo = (dilate_(keep.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) & ~core & (ge > 235) & ~covered
-            out[halo] = 255                               # the white outline the English lettering has
+            out[halo] = 255
             out[core] = (out[core] * (1.0 - alpha[core][:, None])).astype(np.uint8)
             free_px = int(sum_(core))
     mark(out, 'free text')
@@ -11191,11 +12001,11 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     _fixed = fit_zone = None
     if nudges or report_blocks or want_layers:
         if report_blocks:
-            state = {"out": out.copy(), "layer": text_layer, "covered": covered}      # for instant re-nudging in the window
+            state = {"out": out.copy(), "layer": text_layer, "covered": covered}
         if want_layers:
             base_final = out.copy()
             tm = text_layer > 0.005
-            base_final[tm] = base_out[tm]                                              # the page without any English lettering
+            base_final[tm] = base_out[tm]
             psd_data = {"base": base_final, "layer": text_layer, "original": C_in}
         blocks_out, nudges_applied = apply_nudges(out, text_layer, covered, nudges or [])
         mark(out, 'apply_nudges')
@@ -11210,10 +12020,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
 
     table_px = 0
     tbase = psd_data["base"] if psd_data is not None else None
-    # Menu tables (rows of lettered cells with a label column and leader lines); done last so nothing else can disturb them. The colour page still carries its own short
-    # Japanese labels, leader lines that start where the Japanese word ends, and Japanese inside the cells. Rebuild the rows:
-    # cells are filled white and lettered; in the label column every neutral (black / white / grey) pixel is wiped to white and
-    # the English labels, bullets and leader lines are laid in from the English page. Coloured artwork is never touched.
     if tables:
         cands_t = sorted((b["bbox"] for b in accepted if b["bbox"][2] >= 200 and 28 <= b["bbox"][3] <= 100 and b["bbox"][2] >= 4 * b["bbox"][3]), key=lambda b: b[1])
         chain = []
@@ -11229,12 +12035,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             cy0 = chain[0][1]; cy1 = chain[-1][1] + chain[-1][3]
             px0 = max(0, cx0 - 400)
             pby0 = None
-            for b in accepted:                                    # the panel the cells sit in
+            for b in accepted:
                 bx_, by_, bw_, bh_ = b["bbox"]
                 if bx_ <= cx0 - 100 and bx_ + bw_ >= cx1 and by_ <= cy0 and by_ + bh_ >= cy1:
                     px0, pby0 = bx_, by_
                     break
-            else:                                                 # the menu's own panel was set aside as one big white region: its left edge bounds the label column
+            else:
                 for sk in skipped:
                     if "large irregular white region" not in str(sk.get("why", "")) or not sk.get("bbox"):
                         continue
@@ -11247,18 +12053,17 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             elong = dilate_(elong.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
             a_all = np.where(elong, 0.0, alpha).astype(np.float32)
             zone = np.zeros((H, W), bool)
-            for (bx_, by_, bw_, bh_) in chain:                    # cells
+            for (bx_, by_, bw_, bh_) in chain:
                 sl = (slice(by_ + 2, by_ + bh_ - 1), slice(bx_ + 2, bx_ + bw_ - 1))
                 out[sl] = (255.0 * (1.0 - a_all[sl])[..., None]).astype(np.uint8)
                 zone[sl] = True
                 if tbase is not None:
                     tbase[sl] = 255
-            ly0, ly1, lx0, lx1 = max(0, cy0 - 8), min(H, cy1 + 2), px0 + 12, cx0 - 2          # label column
+            ly0, ly1, lx0, lx1 = max(0, cy0 - 8), min(H, cy1 + 2), px0 + 12, cx0 - 2
             sub = (slice(ly0, ly1), slice(lx0, lx1))
             Cs = C[sub].astype(np.int16)
             _chroma = max3(Cs) - min3(Cs)
             _bright = Cs.mean(axis=2)
-            # white paper, black / grey lettering and leader lines go; pale tints (a window, sky) and the dark linework touching them are artwork and stay
             _art = ((_chroma >= 16) & (_bright > 120)) | (_chroma >= 48)
             _near_art = dilate_(_art.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
             neutral = ((_chroma < 16) & (_bright >= 200)) | ((_chroma < 48) & (_bright < 200) & ~_near_art)
@@ -11267,13 +12072,12 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             zone[sub] = True
             if tbase is not None:
                 tbase[sub] = np.where(neutral[..., None], 255, C[sub]).astype(np.uint8)
-            # the table's title (coloured Japanese lettering on the white panel, above the first row): wipe it to white and lay in the English title
             ty0 = (pby0 + 12) if pby0 is not None else max(0, cy0 - 150)
             ty1 = ly0 - 4
             tx0, tx1 = px0 + 14, cx1 - 2
             if ty1 - ty0 >= 40 and tx1 - tx0 >= 200:
                 tsl = (slice(ty0, ty1), slice(tx0, tx1))
-                if int(sum_((a_all[tsl] > 0.5))) >= 300:                    # the English page has a title here
+                if int(sum_((a_all[tsl] > 0.5))) >= 300:
                     out[tsl] = (255.0 * (1.0 - a_all[tsl])[..., None]).astype(np.uint8)
                     zone[tsl] = True
                     if tbase is not None:
@@ -11282,8 +12086,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'English labels and leader lines')
     zone = None
 
-    # Small white sign boards (price signs, name plates): a clean rectangle with a dark border on the English page, the same rectangle on the colour page.
-    # Handwriting touching their border can leave specks or a whole board untouched above, so do these boards as a whole: interior white, English lettering on top.
     sign_px = 0
     try:
         _done_sign = []
@@ -11310,7 +12112,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     continue
                 ix0, ix1, iy0, iy1 = bx + 2, bx + bw - 2, by + 2, by + bh - 2
                 _yb = None
-                for _y in range(min(C.shape[0] - 1, by + bh + 8), by + bh - 12, -1):    # the colour board's own bottom border line (it need not sit where the English one does)
+                for _y in range(min(C.shape[0] - 1, by + bh + 8), by + bh - 12, -1):
                     if float(mean_((gc[_y, ix0:ix1] < 130))) > 0.75:
                         _yb = _y
                         break
@@ -11323,11 +12125,11 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 ok = (chroma_c[isl] < 28) & (gc[isl] >= 170)
                 dark_c = gc[isl] < 120
                 if float(mean_(ok)) < 0.5 or float(mean_((ok | dark_c))) < 0.93:
-                    continue                                    # not a plain white board on the colour page (artwork inside)
+                    continue
                 if int(sum_((alpha[isl] > 0.5))) < 60:
-                    continue                                    # the English board is empty
+                    continue
                 a_s = alpha[isl].copy()
-                for _m_ in (a_s[:1], a_s[-1:], a_s[:, :1], a_s[:, -1:]):   # the English board's own border line never comes across
+                for _m_ in (a_s[:1], a_s[-1:], a_s[:, :1], a_s[:, -1:]):
                     _m_[...] = 0
                 out[isl] = (255.0 * (1.0 - a_s)[..., None]).astype(np.uint8)
                 sign_px += int(bw * bh)
@@ -11339,32 +12141,28 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'sign boards')
     _raw_w = ew = lab_s = None
 
-    # A long black outline (a bubble's edge, a panel border) that borders a white fill must never be whitened: the colour page's own linework is
-    # put back wherever it was painted over next to an accepted bubble. (The cleaned colour page holds no Japanese strokes of that size, so only real linework qualifies.)
     outline_px = 0
     try:
         if accepted_fills:
             _dk = ((gc < 100) & (chroma_c < 45)).astype(np.uint8)
             _nl, _ll, _stl, _ = components_(_dk, connectivity=8)
             _left = np.bincount(_ll[(_dk > 0) & (min3(out) < 140)].ravel(), minlength=_nl).astype(np.float64)
-            # only linework that mostly survived counts (a bubble edge nicked by a fill); a glyph / sound effect that was erased on purpose has nothing left and stays erased
             _bigc = np.zeros(_nl, bool); _bigc[1:] = (_stl[1:, cv2.CC_STAT_AREA] >= 500) & (_left[1:] >= 0.6 * _stl[1:, cv2.CC_STAT_AREA])
             _big = _bigc[_ll]
-            _big = (dilate_(_big.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (gc < 215)        # with its soft anti-aliased edge
+            _big = (dilate_(_big.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (gc < 215)
             _zone = np.zeros((H, W), np.uint8)
             for _f, _fi in accepted_fills:
                 _zone |= (_f > 0).astype(np.uint8)
-            _zone = (dilate_(_zone, np.ones((13, 13), np.uint8)) > 0) & ~(erode_(_zone, np.ones((9, 9), np.uint8)) > 0)      # only the rim of a fill, where a bubble's edge meets it
+            _zone = (dilate_(_zone, np.ones((13, 13), np.uint8)) > 0) & ~(erode_(_zone, np.ones((9, 9), np.uint8)) > 0)
             _zin = np.zeros((H, W), np.uint8)
             for _f, _fi in accepted_fills:
                 _zin |= (_f > 0).astype(np.uint8)
-            _zall = (dilate_(_zin, np.ones((13, 13), np.uint8)) > 0)              # a spike / contour that pokes into the fill (its tip is enclosed by white) is the same linework: put it back too
-            _ext_ids = np.unique(_ll[(_dk > 0) & ~(dilate_(_zin, np.ones((31, 31), np.uint8)) > 0)])      # only linework that carries on outside the fill (a contour / spike), never a glyph or outline lying wholly inside it
+            _zall = (dilate_(_zin, np.ones((13, 13), np.uint8)) > 0)
+            _ext_ids = np.unique(_ll[(_dk > 0) & ~(dilate_(_zin, np.ones((31, 31), np.uint8)) > 0)])
             _ext = np.isin(_ll, _ext_ids[_ext_ids > 0])
             _lost = _big & (_zone | (_zall & _ext)) & (min3(out) >= 225) & ~(dilate_((text_layer > 0.02).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
             if _lost.any():
                 out[_lost] = C[_lost]
-                # ... and the coloured inside of that spike / contour right beside it, so no white seam stays across it
                 _seam = (dilate_(_lost.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) & (min3(out) >= 225) & (min3(C) < 225) & ~_oldlt & ~(dilate_((text_layer > 0.02).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
                 out[_seam] = C[_seam]
                 outline_px = int(sum_(_lost))
@@ -11374,7 +12172,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'outline restore')
     _big = _dk = _ext = _ll = _lost = _zall = _zin = _zone = chroma_c = None
     try:
-        # a hair tip / collar point that pokes into a bubble is drawn on both pages: keep the colour page's own, whole
         _zf = np.zeros((H, W), np.uint8)
         for _f, _fi in accepted_fills:
             _zf |= (_f > 0).astype(np.uint8)
@@ -11383,11 +12180,10 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             _nw = min3(C_in) < 225
             _np9, _lp9, _sp9, _ = components_((_nw & (_zf > 0)).astype(np.uint8), connectivity=8)
             _out9 = dilate_((_nw & (_zf == 0)).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-            # English artwork = ink that runs on outside the bubble; a letter lies wholly inside it and proves nothing
             _ein9 = np.bincount(lab_ink[(_zf > 0) & (lab_ink > 0)], minlength=n_lab).astype(np.float64)
             _art9 = _ein9 < 0.8 * np.maximum(1, st_ink[:, cv2.CC_STAT_AREA]); _art9[0] = False
             _edk9 = dilate_(_art9[lab_ink].astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-            _epap = (cv2.blur(ge, (9, 9)) >= 236) & ~(dilate_((ge < 190).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0)                      # bare paper on the English page
+            _epap = (cv2.blur(ge, (9, 9)) >= 236) & ~(dilate_((ge < 190).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0)
             _chi = chr_in
             for _i in np.unique(_lp9[_out9 & (_lp9 > 0)]):
                 _x9, _y9, _w9, _h9, _a9 = [int(v) for v in _sp9[_i]]
@@ -11396,15 +12192,15 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 _sl = (slice(max(0, _y9 - 2), _y9 + _h9 + 2), slice(max(0, _x9 - 2), _x9 + _w9 + 2))
                 _p9 = _lp9[_sl] == _i
                 _d9 = _p9 & (_gci[_sl] < 120)
-                _ctr9 = float(sum_((_p9 & (_gci[_sl] < 90) & (_chi[_sl] < 45)))) / max(1, _a9)          # its own black contour: a strand of hair has one, a coloured glyph has not
-                _own9 = _ctr9 >= 0.08 and float(mean_((_chi[_sl][_p9] >= 60))) >= 0.25         # coloured inside with a black contour: hair or cloth, whatever the English page has there
+                _ctr9 = float(sum_((_p9 & (_gci[_sl] < 90) & (_chi[_sl] < 45)))) / max(1, _a9)
+                _own9 = _ctr9 >= 0.08 and float(mean_((_chi[_sl][_p9] >= 60))) >= 0.25
                 if int(sum_(_d9)) < 12 or (not _own9 and float(mean_(_edk9[_sl][_d9])) < 0.7):
                     continue
                 _s9c = _p9 & (_chi[_sl] >= 80)
                 if float(mean_(_oldlt[_sl][_p9])) > 0.3:
                     continue
                 if _ctr9 < 0.12 and int(sum_(_s9c)) >= 6 and int(sum_(_s9c)) >= 0.12 * _a9 and float(mean_(_epap[_sl][_s9c])) > 0.35:
-                    continue                                          # strong colour where the English page is bare paper: a scrap of the old coloured lettering
+                    continue
                 if float(mean_((out[_sl][_p9].astype(np.int16) - C_in[_sl][_p9]).__abs__().max(axis=1))) < 6:
                     continue
                 _p9 = dilate_(_p9.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
@@ -11418,7 +12214,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'letter tips')
     _chi = _edk9 = _epap = _gci = _lp9 = _nw = _oldlt = _out9 = _zf = None
 
-    # dots and strokes that the first cleaning took away right beside lettering that was then left in Japanese: put them back, so that line is whole again
     try:
         if _leave:
             _lv9 = np.zeros((H, W), np.uint8)
@@ -11444,7 +12239,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'lines given back')
     _lv9 = None
 
-    # a coloured glyph of the old lettering that was wiped except for the end that touches a frame line: wipe the rest of it too
     try:
         if accepted_fills:
             _zb = np.zeros((H, W), np.uint8)
@@ -11455,7 +12249,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             _cc9 = chr_in >= 70
             _n9, _l9, _s9, _ = components_((_cc9 & _zb).astype(np.uint8), connectivity=8)
             _df9 = max3(cv2.absdiff(out, C_in)) <= 40
-            _still = _cc9 & _df9          # still shows the old coloured ink
+            _still = _cc9 & _df9
             _still2 = _df9 & (chr_in >= 25)
             _gone = ~_still
             for _i in range(1, _n9):
@@ -11479,7 +12273,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'coloured remnants')
     _cc9 = _df9 = _gone = _still = _still2 = _zb = None
 
-    # one letter of the old coloured lettering left standing (it runs over the panel's frame, say) while the rest of the word was wiped and the English word stands there: wipe it too
     try:
         if accepted_fills:
             _ch9 = chr_in
@@ -11501,7 +12294,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 _pw = (_l9[_sw] == _i).astype(np.uint8)
                 _rw9 = (dilate_(_pw, np.ones((41, 41), np.uint8)) > 0) & ~(dilate_(_pw, np.ones((17, 17), np.uint8)) > 0) & (_ch9[_sw] < 60)
                 _mn9 = min3(C_in[_sw])
-                _tone = float(mean_(((_mn9 > 110) & (_mn9 < 238))[_rw9])) if _rw9.any() else 0.0            # paper white (or a black line) all round, not a tinted picture with a white halo round the letter
+                _tone = float(mean_(((_mn9 > 110) & (_mn9 < 238))[_rw9])) if _rw9.any() else 0.0
                 _gl.append((_i, _x9, _y9, _w9, _h9, _a9, float(mean_(_dif9[_sl][_p9 > 0])), np.median(C_in[_sl][_in9], axis=0), _sl, _p9, _tone))
             for _rn in range(3):
                 _hit9 = False
@@ -11518,7 +12311,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     _pd &= (_ch9[_g[8]] >= 25) | (min3(_sc) > 120)
                     _pd &= text_layer[_g[8]] <= 0.02
                     _sub[_pd] = 255
-                    # the last crumbs of its soft edge: tiny specks that belonged to that letter, and its faint shadow on the white
                     _bg5 = (slice(max(0, _g[2] - 30), min(H, _g[2] + _g[4] + 30)), slice(max(0, _g[1] - 30), min(W, _g[1] + _g[3] + 30)))
                     _nc5, _lc5 = labels_((min3(C_in[_bg5]) < 246).astype(np.uint8), connectivity=8)
                     _gm5 = _l9[_bg5] == _g[0]
@@ -11530,16 +12322,15 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                         _m5 = _ls5 == _j5
                         if _ss5[_j5, 4] <= 60 and _zn5[_m5].all() and not _tx5[_m5].any() and (np.isin(_lc5[_m5], _id5).any() or _ss5[_j5, 4] <= 14):
                             _o5[_m5] = 255
-                    _zw5 = (dilate_(_gm5.astype(np.uint8), np.ones((57, 57), np.uint8)) > 0) | (dilate_(np.isin(_l9[_bg5], [q[0] for q in _sib]).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)      # (its own small strokes, too)
+                    _zw5 = (dilate_(_gm5.astype(np.uint8), np.ones((57, 57), np.uint8)) > 0) | (dilate_(np.isin(_l9[_bg5], [q[0] for q in _sib]).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0)
                     _ns5, _ls5, _ss5, _ = components_((min3(_o5) < 222).astype(np.uint8), connectivity=8)
-                    for _j5 in range(1, _ns5):                    # and coloured specks a little further off
+                    for _j5 in range(1, _ns5):
                         _m5 = _ls5 == _j5
                         if _ss5[_j5, 4] <= 24 and _zw5[_m5].all() and not _tx5[_m5].any() and int((_o5[_m5].max(axis=1).astype(np.int16) - _o5[_m5].min(axis=1)).max()) >= 25:
                             _m5 = (dilate_(_m5.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (min3(_o5) >= 60) | _m5
                             _o5[_m5 & ~_tx5] = 255
                     _f5 = _zn5 & (min3(_o5) >= 222) & ~_tx5 & (erode_((min3(_o5) >= 222).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
                     _o5[_f5] = 255
-                    # where it covered a black frame line, the line is drawn on straight across, in its own colour
                     _dk9 = (max3(_sc) < 90) & ~_pd
                     for _ax in (0, 1):
                         _D = _dk9 if _ax == 0 else _dk9.T; _Q = _pd if _ax == 0 else _pd.T
@@ -11560,7 +12351,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                         say("KANA", "", _g[1:6], round(_g[6], 2), len(_sib))
                 if not _hit9:
                     break
-            # the other way round: most of the word stands on the picture and stays Japanese, and only its last letter fell on a white patch: that patch goes back to Japanese too, so the word is whole
             _off = [q for q in _gl if q[6] < 0.3 and q[10] > 0.12]
             if tracing():
                 for q in _off:
@@ -11591,7 +12381,6 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     mark(out, 'left-over letters')
     _ch9 = _dif9 = _l9 = _wh9 = chr_in = None
 
-    # stray scraps of the English page's artwork (a few short thin dashes of hair or contour) that came along inside a bubble: thin, tiny and far from any lettering
     try:
         if accepted_fills:
             _tz = np.zeros((H, W), np.uint8)
@@ -11611,14 +12400,13 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                     if max(w_, h_) < 2.0 * min(w_, h_) or max(w_, h_) > 60:
                         continue
                     _cm = _lt_ == i
-                    # lettering a few px from a block is punctuation; these lie well away from every block of lettering
                     if _dd9 is None:
                         _dd9 = dilate_(_big_t, np.ones((101, 101), np.uint8)) > 0
                     if _dd9[_cm].any():
                         continue
                     _yc9, _xc9 = int(_stt[i, 1]) + h_ // 2, int(_stt[i, 0]) + w_ // 2
                     if any(_f[_yc9, _xc9] > 0 and int(sum_((_f > 0))) < 20000 and not (_big_t[_f > 0]).any() for _f, _fi in accepted_fills):
-                        continue                          # a small bubble whose own lettering is this thin
+                        continue
                     _m3 = dilate_(_cm.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
                     out[_m3] = C[_m3]
                     text_layer[_m3] = 0
@@ -11655,14 +12443,14 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     _prot = None
 
     try:
-        small_signs(out, C_in, [_c[0] for _c in c_cands], [_f for _f, _fi in accepted_fills], alpha, st_ink, lab_ink, text_layer)
+        small_signs(out, C_in, (_c[0] for _c in c_cands), [_f for _f, _fi in accepted_fills], alpha, st_ink, lab_ink, text_layer)
         mark(out, 'small_signs')
     except Exception as exc_:  # noqa: BLE001
         fault()
         print("  (small signs skipped:", exc_, ")")
     _f = accepted_fills = None
     try:
-        divided_signs(out, C_in, [_c[0] for _c in c_cands], alpha, st_ink, lab_ink, text_layer)
+        divided_signs(out, C_in, (_c[0] for _c in c_cands), alpha, st_ink, lab_ink, text_layer)
         mark(out, 'divided_signs')
     except Exception as exc_:  # noqa: BLE001
         fault()
@@ -11685,7 +12473,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             print("  (pale-tint bubbles skipped:", exc_, ")")
     try:
         _g7 = morph_((max3(cv2.absdiff(out, _b7)) > 0).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((41, 41), np.uint8)) > 0
-        _wd9 = _g7 & (min3(out) < 215) if burst_n else None       # the words just set in burst bubbles (they are not in the text layer)
+        _wd9 = _g7 & (min3(out) < 215) if burst_n else None
         del _b7
     except Exception as exc_:  # noqa: BLE001
         fault()
@@ -11707,7 +12495,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
     second_n, second_left = 0, []
     if text_hits:
         try:
-            _placed = set()                                       # English letters that really stand on the page (not those of a bubble that was left alone in the end)
+            _placed = set()
             for _i in _used_ids:
                 _ly9, _lx9 = int(st_ink[_i, 1] + st_ink[_i, 3] // 2), int(st_ink[_i, 0] + st_ink[_i, 2] // 2)
                 if not any((_v[max(0, _ly9 - 14):_ly9 + 15, max(0, _lx9 - 14):_lx9 + 15] > 0).any() for _v in _leave):
@@ -11720,7 +12508,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         except Exception as exc_:  # noqa: BLE001
             fault()
             print("  (second look skipped:", exc_, ")")
-    try:                                                          # a drawing that was taken for lettering and wiped: the English page has the very same lines there
+    try:
         _k9 = np.ones((5, 5), np.uint8)
         for _c in cleaned_pre:
             _x, _y, _w, _h = _c["bbox"]
@@ -11729,7 +12517,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
             _ci, _ei = (_in < 150) & _c["mask"], (ge[_sl] < 150) & _c["mask"]
             _ar9 = _w * _h
             _boxed9 = any(_q[0] == "bubble" and _q[1] >= 0.3 and max(0, min(_x + _w, _q[2] + _q[4]) - max(_x, _q[2])) * max(0, min(_y + _h, _q[3] + _q[5]) - max(_y, _q[3])) >= 0.6 * _ar9 for _q in text_hits or [])
-            if text_hits and not _boxed9 and _ar9 > 0.02 * H * W:       # a white panel with a drawing in it, not a text box: only the marks the English words took the place of may go
+            if text_hits and not _boxed9 and _ar9 > 0.02 * H * W:
                 _far = dilate_((text_layer[_sl] > 0.3).astype(np.uint8), np.ones((61, 61), np.uint8)) == 0
                 for _q in text_hits:
                     if _q[0] in ("text", "bubble") and _q[1] >= 0.3:
@@ -11742,7 +12530,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 continue
             _cd, _ed = dilate_(_ci.astype(np.uint8), _k9) > 0, dilate_(_ei.astype(np.uint8), _k9) > 0
             _nq, _lq, _sq, _ = components_(dilate_(_c["mask"].astype(np.uint8), np.ones((3, 3), np.uint8)), connectivity=8)
-            for _q in range(1, _nq):                              # mark by mark: a drawing and lettering can stand in the same white area
+            for _q in range(1, _nq):
                 _q0 = (slice(_sq[_q, 1], _sq[_q, 1] + _sq[_q, 3]), slice(_sq[_q, 0], _sq[_q, 0] + _sq[_q, 2]))
                 _qm = _lq[_q0] == _q
                 _qc, _qe = _ci[_q0] & _qm, _ei[_q0] & _qm
@@ -11751,7 +12539,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
                 if float(mean_(_ed[_q0][_qc])) > 0.85 and float(mean_(_cd[_q0][_qe])) > 0.85:
                     _y0, _x0 = _y + _q0[0].start, _x + _q0[1].start
                     if (text_layer[max(0, _y0 - 14):_y + _q0[0].stop + 14, max(0, _x0 - 14):_x + _q0[1].stop + 14] > 0.3).any():
-                        continue                                  # words stand here: it was lettering after all
+                        continue
                     _t9 = _qm & (text_layer[_sl][_q0] <= 0.004)
                     out[_sl][_q0][_t9] = C_in[_sl][_q0][_t9]
     except Exception as exc_:  # noqa: BLE001
@@ -11783,7 +12571,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         _lab_px |= _sure
         del _b9
         _nz9, _, _sz9, _ = components_(dilate_(_sure.astype(np.uint8), np.ones((25, 25), np.uint8)), connectivity=8)
-        _made = list(_made) + [tuple(int(v) for v in q[:4]) for q in _sz9[1:] if q[4] > 2000]      # whole labels: finished
+        _made = list(_made) + [tuple(int(v) for v in q[:4]) for q in _sz9[1:] if q[4] > 2000]
         _rn, _rb = finder_bubbles(out, C_in, text_hits, ge, alpha, st_ink, lab_ink, text_layer, _made)
         mark(out, 'finder_bubbles')
         second_n += _rn
@@ -11796,17 +12584,17 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         _bx, _kp9 = [], np.zeros((H, W), bool)
         for _q0 in _bubble_candidates(C_det, white_thr, packed=True)._it:
             if _q0[4] > 0.045 * H * W:
-                continue                                          # a whole white panel or sky, not a text box
+                continue
             _c = _Packed(H, W)._full(_q0)
-            _r9 = cv2.boundingRect(_c[0])
+            _r9 = rect_(_c[0])
             _q9 = (slice(max(0, _r9[1] - 6), _r9[1] + _r9[3] + 6), slice(max(0, _r9[0] - 6), _r9[0] + _r9[2] + 6))
             _g9 = (dilate_(_c[0][_q9], np.ones((9, 9), np.uint8)) > 0) & (_c[0][_q9] == 0)
             if _g9.any() and float(mean_((gc[_q9][_g9] < 120))) < 0.45:
-                continue                                          # no outline round it
+                continue
             _bx.append((*_r9, int(_c[2])))
-        for _k9, _p9, _x9, _y9, _w9, _h9 in text_hits or []:      # words of a bubble that stand close by are not wiped along with a sound effect
+        for _k9, _p9, _x9, _y9, _w9, _h9 in text_hits or []:
             if _k9 == "text" and any(q[0] == "sfx" and q[1] > _p9 and max(0, min(_x9 + _w9, q[2] + q[4]) - max(_x9, q[2])) * max(0, min(_y9 + _h9, q[3] + q[5]) - max(_y9, q[3])) > 0.5 * _w9 * _h9 for q in text_hits):
-                continue                                          # the finder is surer that this is a sound effect
+                continue
             if _k9 == "bubble" and _p9 >= 0.3 or _k9 == "text" and _p9 >= 0.5:
                 _kp9[max(0, _y9):_y9 + _h9, max(0, _x9):_x9 + _w9] = True
         leave_sfx(out, C_in, text_hits, text_layer, _bx, _kp9)
@@ -11837,7 +12625,7 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         second_n += len(_wb9)
         second_left = [q for q in second_left if not any(d[0] - 8 <= q[0] + q[2] / 2 <= d[0] + d[2] + 8 and d[1] - 8 <= q[1] + q[3] / 2 <= d[1] + d[3] + 8 for d in _wb9)]
         _wl9, _wr9 = [], []
-        for _nm9 in ("rest", "letters", "labels", "mixture", "difference"):      # each by itself: one that fails is left out, the page is as before it
+        for _nm9 in ("rest", "letters", "labels", "mixture", "difference"):
             _cb9 = out.copy()
             try:
                 if _nm9 == "rest":
@@ -11867,19 +12655,45 @@ def _composite_core(C: np.ndarray, E: np.ndarray, M: np.ndarray, *, white_thr=24
         if auto_centre:
             settle_words(out, C_in, keep=[] if centre_all else [(h["x"] + h["dx"], h["y"] + h["dy"]) for h in _hand9], fresh=_wb9, hits=text_hits)
             mark(out, 'settle_words')
+        _cb9 = out.copy()
+        try:
+            give_back_ground(out, C_in, text_hits)
+            mark(out, 'give_back_ground')
+        except Exception:  # noqa: BLE001
+            fault()
+            out[...] = _cb9
+        _cb9[...] = out
+        _sl9 = list(second_left)
+        try:
+            _oc9, _no9 = one_colour(out, C_in, ge, [q for q in second_left], text_hits)
+            for _q9 in _no9:
+                say("ONE COLOUR no", _q9)
+            for d in _oc9:
+                say("ONE COLOUR yes", d[:8])
+                second_left = [q for q in second_left if not (d[0] - 8 <= q[0] + q[2] / 2 <= d[0] + d[2] + 8 and d[1] - 8 <= q[1] + q[3] / 2 <= d[1] + d[3] + 8)]
+                second_left.append((*d[4:8], d[11] if len(d) > 11 else NOW_ENGLISH))
+            second_n += len(_oc9)
+            mark(out, 'one_colour')
+            for d in _oc9:
+                if len(d) > 11:
+                    _EDGES.setdefault("w", np.zeros(ge.shape, bool))[max(0, min(d[1], d[5]) - 12):max(d[1] + d[3], d[5] + d[7]) + 12, max(0, min(d[0], d[4]) - 12):max(d[0] + d[2], d[4] + d[6]) + 12] = True
+            say("WHITE EDGES", white_edges(out, C_in, ge, _oc9))
+            mark(out, 'white_edges')
+        except Exception:  # noqa: BLE001
+            fault()
+            out[...], second_left = _cb9, _sl9
+        del _cb9
     except Exception as exc_:  # noqa: BLE001
         fault()
         print("  (sound-effect check skipped:", exc_, ")")
     trace_spots(out, C_in, text_hits, text_layer, skipped)
     C_det = _c = _kp9 = _lab_px = _sure = alpha = gc = ge = text_layer = None
+    _PAGE.clear()
     report = {"second_look": second_n, "text_left": second_left, "dark_bubbles": dark_n, "burst_bubbles": burst_n, "accepted": len(accepted), "skipped": skipped, "unplaced_english": unplaced, "clipped": clipped, "cleaned_first": len(cleaned_pre),
               "margin_text_px": margin_px, "free_text_px": free_px, "reunited_px": reunited_px, "eguided_px": eguided_px, "dark_box_px": dark_box_px, "label_px": label_px, "panel_px": panel_px, "table_px": table_px, "halo_labels": halo_px, "leftover_bits": leftover_n, "centre": centre_stats, "text_blocks": blocks_out, "nudges_applied": nudges_applied, "_state": state, "_psd": psd_data, "bubbles": accepted}
     return out, report
 
 
-# --------------------------------------------------------------------------- #
-# Thumbnails for page matching
-# --------------------------------------------------------------------------- #
 def small_ink(path) -> np.ndarray:
     img = imread(path)
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -11907,9 +12721,6 @@ def load_thumbs(paths: list[Path], cache: Path, workers: int):
     return [store[(str(p), p.stat().st_mtime)] for p in paths]
 
 
-# --------------------------------------------------------------------------- #
-# match
-# --------------------------------------------------------------------------- #
 _G: dict = {}
 
 
@@ -11927,9 +12738,9 @@ def _verify(job):
             imgs = [imread(p) for p in cand]
             pics[cand] = cv2.cvtColor(join_spread(imgs[0], imgs[1]) if len(imgs) == 2 else imgs[0], cv2.COLOR_BGR2GRAY)
         return pics[cand]
-    small = lambda cand: register(sift_feats(grey(cand), 800), sift_feats(gc, 800))         # quick, and to a fraction of a pixel as good
+    small = lambda cand: register(sift_feats(grey(cand), 800), sift_feats(gc, 800))
     large = lambda cand: register(sift_feats(grey(cand)), sift_feats(gc))
-    blur = lambda cand: register_gray(grey(cand), gc)                                       # melts the dots of a scan
+    blur = lambda cand: register_gray(grey(cand), gc)
 
     def look(some, sure: bool) -> bool:
         """Compares with these pages: small first, then larger, then blurred, each only when nothing has settled it before. True when the search is over."""
@@ -11941,8 +12752,8 @@ def _verify(job):
                 if r and (best is None or r[1] > best[1][1]):
                     best = (cand, r, way is blur, _SHARE[0])
                 if len(cand) == 2 and sure and way is small:
-                    continue                                     # (two single files make this double page: the pair one page further shares half of it, so both are looked at)
-                if r and (r[1] >= 150 or sure and r[1] >= (40 if way is blur else 60) and r[2] <= 1.0):      # clearly right, stop early
+                    continue
+                if r and (r[1] >= 150 or sure and r[1] >= (40 if way is blur else 60) and r[2] <= 1.0):
                     return True
             if best is not None and best[1][1] >= (150 if sure else 60):
                 return best[1][1] >= 150
@@ -11950,12 +12761,12 @@ def _verify(job):
     if not (n_sure and look(cands[:n_sure], True)):
         near, best = best, None
         look(cands[n_sure:], False)
-        if near is not None and (best is None or best[1][1] < max(100, 2.5 * near[1][1])):      # a page somewhere else must win clearly: extras and fact sheets repeat panels of other pages
+        if near is not None and (best is None or best[1][1] < max(100, 2.5 * near[1][1])):
             best = near
     if best is None:
         return cpath, None
     cand, (M, n, err), blurred, share = best
-    if gc.shape[1] <= gc.shape[0] and (share < 0.8 or n < 100):      # the points do not agree on one place (a fact sheet, an extra set anew): every way is tried, and the one after which the pages look most alike is taken
+    if gc.shape[1] <= gc.shape[0] and (share < 0.8 or n < 100):
         g = grey(cand)
         ways = [(M, n, err), large(cand), register(sift_feats(g, 800), sift_feats(gc, 800), 0.85), register(sift_feats(g), sift_feats(gc), 0.85)]
         if max(page_likeness(gc, g, w[0]) for w in ways if w) < 0.64:
@@ -11963,7 +12774,7 @@ def _verify(job):
         ways = [(page_likeness(gc, g, w[0]) - 0.003 * bool(k), -k, w) for k, w in enumerate(ways) if w and w[1] >= 25]
         k, w = max(ways)[1:]
         if k:
-            M, err, n = w[0], w[2], max(n, w[1])                 # (which page it is was settled before: only the place is new)
+            M, err, n = w[0], w[2], max(n, w[1])
             blurred = k <= -4
     return cpath, {"english": [str(p) for p in cand], "inliers": n, "err": round(err, 2), "M": M.tolist(), "blurred": blurred,
                    "tried": [("+".join(Path(p).stem for p in c), n_) for c, n_ in score.items()]}
@@ -12030,7 +12841,7 @@ def _settle(job):
         tries += [r] if r else []
         r = register(sift_feats(ge), sift_feats(gc), 0.85)
         tries += [r] if r else []
-        if max([page_likeness(gc, ge, t[0]) for t in tries] or [0.0]) < 0.55 and abs(ge.shape[1] / ge.shape[0] - gc.shape[1] / gc.shape[0]) < 0.12:      # laid down by the picture itself
+        if max([page_likeness(gc, ge, t[0]) for t in tries] or [0.0]) < 0.55 and abs(ge.shape[1] / ge.shape[0] - gc.shape[1] / gc.shape[0]) < 0.12:
             try:
                 h = 600
                 f = lambda x: cv2.GaussianBlur(x, (0, 0), 2) - cv2.GaussianBlur(x, (0, 0), 15)
@@ -12087,7 +12898,7 @@ def cmd_match(a) -> list[dict]:
     out_dir.mkdir(parents=True, exist_ok=True)
     trace_run(out_dir, "match")
     mp = Path(a.map) if getattr(a, "map", None) else work_dir(out_dir) / "matches.json"
-    try:                                  # same pages, none changed since the last matching: reuse it (saves the slowest start-up step)
+    try:
         old_rows = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else None
         if old_rows and [r["color"] for r in old_rows] == [str(p) for p in cpages] and \
                 all(r.get("sig") == _file_sig([r["color"], *r["english"]]) and r.get("sig") for r in old_rows):
@@ -12102,7 +12913,6 @@ def cmd_match(a) -> list[dict]:
     ct = load_thumbs(cpages, cache, a.workers)
     et = load_thumbs(epages, cache, a.workers)
 
-    # index: singles + (page i, page i+1) spreads inside one folder
     s_idx = list(range(len(epages)))
     s_mat = np.stack([_norm(t[0]) for t in et])
     p_idx, p_rows = [], []
@@ -12122,7 +12932,7 @@ def cmd_match(a) -> list[dict]:
     def alike(ci: int) -> list:
         """The English pages that look most like this one, from the whole set."""
         cp, (t, aspect) = cpages[ci], ct[ci]
-        if aspect > 0.95:  # landscape: spread (either two joined English pages, or one already-joined file)
+        if aspect > 0.95:
             g = cv2.cvtColor(imread(cp), cv2.COLOR_BGR2GRAY)
             tt = 255.0 - cv2.GaussianBlur(cv2.resize(g, (128, 96), interpolation=cv2.INTER_AREA).astype(np.float32), (0, 0), 1.2)
             cands = []
@@ -12143,7 +12953,7 @@ def cmd_match(a) -> list[dict]:
         for g in _expected(i, known):
             if not 0 <= g < len(epages):
                 continue
-            if ct[at_c[cp]][1] > 0.95 and g not in wide_e:      # a double page here, two single files there
+            if ct[at_c[cp]][1] > 0.95 and g not in wide_e:
                 for q in (g, g - 1):
                     if 0 <= q < len(epages) - 1 and epages[q].parent == epages[q + 1].parent and q not in wide_e and q + 1 not in wide_e:
                         out.append((epages[q], epages[q + 1]))
@@ -12169,7 +12979,6 @@ def cmd_match(a) -> list[dict]:
 
     print(f"  verifying {len(cpages)} pages with SIFT ...")
     with ProcessPoolExecutor(a.workers, initializer=_worker_init) as ex:
-        # first a few pages of every volume, spread over it, looked for in the whole set; then the rest, each first where the order of the pages puts it
         folds = [pages_in(f) for f in cfolders]
         first = []
         for fp in folds:
@@ -12183,12 +12992,11 @@ def cmd_match(a) -> list[dict]:
                 if p in results and results[p] and results[p]["inliers"] >= 100:
                     continue
                 if p in results:
-                    n_done -= 1                                  # (a first page that was not found: once more, now with the order to go by)
+                    n_done -= 1
                 exp = by_order(p, i, known) if len(known) >= 2 else []
                 jobs.append((p, exp + [c for c in alike(at_c[p]) if c not in exp], ct[at_c[p]][1] > 0.95, len(exp)))
         verify(ex, jobs)
 
-        # second pass: unresolved pages inherit position from resolved neighbours in the same folder
         epos = place
         jobs = []
         for fp in folds:
@@ -12208,7 +13016,6 @@ def cmd_match(a) -> list[dict]:
                 results[p] = rr
 
     print(f"    settling doubtful pages  ({time.time() - t0:.0f}s)", flush=True)
-    # third pass: a match that is weak, out of the page order, or an English page that two colour pages want, is settled by how alike the pages look
     jobs = []
     used = {}
     for p, r in results.items():
@@ -12266,9 +13073,6 @@ def _is_spread(p) -> bool:
         return False
 
 
-# --------------------------------------------------------------------------- #
-# run
-# --------------------------------------------------------------------------- #
 def flat_out(out_root, cpath, names=None) -> Path:
     """Where a finished page is saved. Pages from one source folder go straight into the output folder. Pages from several source folders
     (several volumes at once) go into one sub-folder per source folder."""
@@ -12284,7 +13088,7 @@ def out_folders(paths) -> dict:
     if len(parents) < 2:
         return {}
     short = {q: (re.sub(r"[\s_-]*clean(ed)?\s*$", "", Path(q).name, flags=re.I).strip() or Path(q).name) for q in parents}
-    for pick in (lambda q: Path(q).name, lambda q: f"{Path(q).parent.name} - {Path(q).name}"):      # two folders with the same name: use longer names for those
+    for pick in (lambda q: Path(q).name, lambda q: f"{Path(q).parent.name} - {Path(q).name}"):
         seen: dict = {}
         for q in parents:
             seen.setdefault(short[q].lower(), []).append(q)
@@ -12293,7 +13097,7 @@ def out_folders(paths) -> dict:
                 for q in qs:
                     short[q] = pick(q)
     seen_n: dict = {}
-    for q in parents:                                      # still the same: number them
+    for q in parents:
         k = short[q].lower()
         seen_n[k] = seen_n.get(k, 0) + 1
         if seen_n[k] > 1:
@@ -12344,9 +13148,6 @@ def _process_safe(args):
     return (row["color"], str(dst), {"accepted": -2 if starved else -1, "unplaced_english": [], "clipped": [], "skipped": [], "margin_text_px": 0, "centre": {}}, False)
 
 
-# --------------------------------------------------------------------------- #
-# Review before saving: a run writes drafts (cleaned page + English layer) to the work folder; the Review tab shows them page by page, and only "Save page" writes the finished page.
-# --------------------------------------------------------------------------- #
 def draft_dir(out_root) -> Path:
     return work_dir(out_root) / "_drafts"
 
@@ -12415,7 +13216,7 @@ def drafts_to_keep(out_root, dsts) -> set:
     for d in dsts:
         p = draft_path(out_root, d)
         m = draft_meta(p)
-        if m and (m.get("state") == "edited" or p.with_suffix(".edit.npz").exists() or (m.get("state") == "saved" and m.get("engine") == ENGINE)):      # (saved without a change, by an older version: made again)
+        if m and (m.get("state") == "edited" or p.with_suffix(".edit.npz").exists() or (m.get("state") == "saved" and m.get("engine") == ENGINE)):
             keep.add(str(d))
     return keep
 
@@ -12460,10 +13261,9 @@ class PageEdit:
         self.H, self.W = lay.shape
         self._b0, self._l0 = base.copy(), lay.copy()
         self.undo_, self.redo_ = [], []
-        self.sel = None                                         # text picked up: {"a": lettering as it was, "x", "y", "w", "h"}
+        self.sel = None
         self._lab = None
 
-    # ---- undo
     def push(self) -> bool:
         """Everything changed since the last step becomes one undo step."""
         ch = (self.lay != self._l0) | any3((self.base != self._b0))
@@ -12498,7 +13298,6 @@ class PageEdit:
         self.drop()
         return self._go(self.redo_, self.undo_, 3)
 
-    # ---- pick, move, resize, delete
     def _blocks(self):
         if self._lab is None:
             k = max(9, self.H // 62) | 1
@@ -12568,7 +13367,6 @@ class PageEdit:
         self.sel = None
         return self.push()
 
-    # ---- copy from the English page
     def copy_box(self, x0, y0, x1, y1) -> str:
         """The lettering inside the box of the English page, put on the same place. "" = done, otherwise what to tell the user."""
         self.drop()
@@ -12578,7 +13376,16 @@ class PageEdit:
         if x1 - x0 < 4 or y1 - y0 < 4:
             return "Draw a bigger box around the lettering."
         g = self.eng[y0:y1, x0:x1]
-        if float(np.median(g)) < 90:                             # white lettering on black: it is part of the picture, not black ink
+        t = list(self._letters(x0, y0, x1, y1, 0.4)) if float(np.median(g)) < 200 else []
+        if sum(1 for _s, _m, d in t if d[1] > self.H / 130) >= 2:
+            z = np.zeros((self.H, self.W), bool)
+            for s, m, _d in t:
+                z[s] |= m
+            k = near_(z, 1.5)
+            self.lay[y0:y1, x0:x1] = 0
+            self.lay[k] = np.maximum(self.lay[k], np.where(z[k], 255 - self.eng[k], np.clip(250 - self.eng[k].astype(np.int16), 0, 255)).astype(np.uint8))
+            return "" if self._lift(k) else "No whole letters in that box."
+        if float(np.median(g)) < 90:
             self.base[y0:y1, x0:x1] = g[..., None]
             self.lay[y0:y1, x0:x1] = 0
             self.push()
@@ -12590,7 +13397,7 @@ class PageEdit:
         n, lab, st, _ = components_((a > 24).astype(np.uint8), connectivity=8)
         h, w = a.shape
         keep = np.zeros(n, bool)
-        for i in range(1, n):                                    # whatever runs out of the box is the bubble's outline or artwork, not a letter
+        for i in range(1, n):
             x, y, cw, ch, ar = st[i]
             keep[i] = x > 0 and y > 0 and x + cw < w and y + ch < h and ar >= 4
         k = keep[lab]
@@ -12598,14 +13405,13 @@ class PageEdit:
         a = np.where(k, a, 0).astype(np.uint8)
         if not (a > 100).any():
             return "No whole letters in that box. Make it a little bigger, so no letter touches its edge."
-        self.lay[y0:y1, x0:x1] = 0                               # what stood there is replaced
+        self.lay[y0:y1, x0:x1] = 0
         ys, xs = nonzero_(a)
         y2, y3, x2, x3 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
         self.sel = {"a": a[y2:y3, x2:x3].copy(), "x": float(x0 + x2), "y": float(y0 + y2), "w": float(x3 - x2), "h": float(y3 - y2)}
         self._lab = None
         return ""
 
-    # ---- brush / box
     def stroke_mask(self, pts, size) -> np.ndarray:
         m = np.zeros((self.H, self.W), np.uint8)
         p = [(int(round(x)), int(round(y))) for x, y in pts]
@@ -12651,7 +13457,269 @@ class PageEdit:
         self.base[m] = self.C[m]
         self.push()
 
-    # ---- pictures
+    def _word(self):
+        """The room the white edge of the English takes."""
+        return near_(self.lay > 60, max(3.0, self.H / 300))
+
+    def _signs(self, im, x0, y0, x1, y1):
+        """Whole signs inside the box of picture im: [(slices, mask, colour round it)]. Whatever runs out of the box is a bubble line or the drawing."""
+        g = im[y0:y1, x0:x1].astype(np.int16)
+        q = (g[..., 0] >> 4) * 256 + (g[..., 1] >> 4) * 16 + (g[..., 2] >> 4)
+        px = g[q == int(np.bincount(q.ravel()).argmax())]
+        bg = np.median(px, axis=0)
+        dist = np.abs(g - bg).max(axis=2)
+        flat = float((dist <= 24).mean()) >= 0.45
+        h, w = g.shape[:2]
+        out = []
+
+        def place(s):
+            return slice(y0 + s[0].start, min(y1, y0 + s[0].stop)), slice(x0 + s[1].start, min(x1, x0 + s[1].stop))
+
+        for ink in ((dist > 60) if flat else (g.max(axis=2) < 130),):
+            n, lab, st, _ = components_(ink.astype(np.uint8), connectivity=8)
+            for i in range(1, n):
+                x, y, cw, ch, a = (int(v) for v in st[i])
+                if a < 4 or x == 0 or y == 0 or x + cw == w or y + ch == h:
+                    continue
+                s = (slice(max(0, y - 8), y + ch + 8), slice(max(0, x - 8), x + cw + 8))
+                m = lab[s] == i
+                ds = cv2.distanceTransform((~m).astype(np.uint8), cv2.DIST_L2, 5)
+                ring = g[s][(ds > 2) & (ds <= 4.5) & ~ink[s]]
+                if len(ring) < 4:
+                    continue
+                c = np.median(ring, axis=0)
+                if not flat and float((ring.min(axis=1) > 195).mean()) < 0.5:
+                    continue
+                out.append((place(s), ds <= 2.3, np.array([255, 255, 255]) if c.min() >= (238 if flat else 0) else c))
+        return out
+
+    def clean_box(self, x0, y0, x1, y1) -> str:
+        """Japanese inside the box goes, sign by sign: each sign gets the colour right round it (its white edge, or the bubble). The English stays."""
+        self.drop()
+        x0, y0, x1, y1 = self._box(x0, y0, x1, y1)
+        t = self._signs(self.base, x0, y0, x1, y1) if min(x1 - x0, y1 - y0) > 3 else []
+        for s, m, c in t:
+            self.base[s][m] = np.asarray(c).astype(np.uint8)
+        return "" if self.push() else "No whole Japanese characters found in the box. Make it a little bigger, so none of them touches its edge - or paint over them with Erase."
+
+    def unpatch(self, x0, y0, x1, y1) -> str:
+        """The coloured page comes back everywhere the program changed it inside the box, except the Japanese signs themselves and the white edge of the English."""
+        self.drop()
+        x0, y0, x1, y1 = self._box(x0, y0, x1, y1)
+        if min(x1 - x0, y1 - y0) < 4:
+            return "Draw a bigger box."
+        m = self.box_mask(x0, y0, x1, y1) & any3(self.base != self.C) & (self.base.min(axis=2) > 235) & ~self._word()
+        ink = max3(self.base) < 130
+        m &= ~near_(ink & any3(self.base != self.C), max(3.0, self.H / 300))
+        m &= ~near_((max3(self.C) < 130) & near_(self.C.min(axis=2) > 225, 3), 1.5)
+        if not m.any():
+            return "Only the characters themselves were painted over here, and nothing is behind them. Try 'Fill patch with colour' or 'Return Japanese text'."
+        g = 40
+        for s, k, c in self._signs(self.C, max(0, x0 - g), max(0, y0 - g), min(self.W, x1 + g), min(self.H, y1 + g)):
+            m[s] &= ~k
+        if not m.any():
+            return "Only the characters themselves were painted over here, and nothing is behind them. Try 'Fill patch with colour' or 'Return Japanese text'."
+        self.base[m] = self.C[m]
+        self.push()
+        return "The drawing is back. White that's still there is where the characters were: nothing is behind it. Try 'Fill patch with colour' or 'Return Japanese text'."
+
+    def fill_patch(self, x0, y0, x1, y1) -> str:
+        """White left where Japanese stood gets the one colour most of the box has. Only where the program put white; the English keeps its white edge."""
+        self.drop()
+        b = self.box_mask(x0, y0, x1, y1)
+        ch, v = any3(self.base != self.C), self.base.min(axis=2)
+        en = near_((max3(self.base) < 130) & ch, max(3.0, self.H / 300)) | self._word()
+        w = b & near_(b & ch & (v > 235) & ~en, max(5.0, self.H / 200)) & (v > 200) & ~en
+        if int(w.sum()) < 12:
+            return "There is no white patch inside this box."
+        w = near_(w, 1.5) & b & ~en
+        px = self.base[b & ~near_(w, 1.5) & ~near_(en, 1.5) & (v < 235)].astype(np.int16)
+        if len(px) < 30:
+            return "There is only white in this box. Make it bigger, so some of the colour around is inside."
+        q = (px[:, 0] >> 4) * 256 + (px[:, 1] >> 4) * 16 + (px[:, 2] >> 4)
+        c = np.median(px[q == int(np.bincount(q).argmax())], axis=0)
+        self.base[w] = c.astype(np.uint8)
+        self.push()
+        return "" if float((np.abs(px - c).max(axis=1) <= 26).mean()) > 0.6 else "Filled. There are several colours here, so it may show. Undo if it does, or use smaller boxes."
+
+    def japanese_back(self, x0, y0, x1, y1) -> str:
+        """The box is as on the coloured page again: Japanese back, English gone."""
+        self.drop()
+        x0, y0, x1, y1 = self._box(x0, y0, x1, y1)
+        self.base[y0:y1, x0:x1] = self.C[y0:y1, x0:x1]
+        self._drop_ink(x0, y0, x1, y1)
+        return "" if self.push() else "This is already the original."
+
+    def _drop_ink(self, x0, y0, x1, y1):
+        n, lab, st, _ = components_((self.lay > 0).astype(np.uint8), connectivity=8)
+        inside = np.bincount(lab[y0:y1, x0:x1].ravel(), minlength=n)
+        k = inside * 2 > st[:, 4]
+        k[0] = False
+        self.lay[k[lab]] = 0
+
+    def edge_box(self, x0, y0, x1, y1) -> str:
+        """A white edge round the English in the box (for text that was moved or copied onto the drawing)."""
+        self.drop()
+        m = self.box_mask(x0, y0, x1, y1) & (self.lay > 100)
+        if not m.any():
+            return "No English text in this box."
+        self.base[near_(m, max(3.0, self.H / 300))] = 255
+        return "" if self.push() else "It has a white edge already."
+
+    def centre_box(self, x0, y0, x1, y1) -> str:
+        """The English in the box goes to the middle of its speech bubble (or of the box, when no closed bubble is round it)."""
+        self.drop()
+        bx = self._box(x0, y0, x1, y1)
+        x0, y0, x1, y1 = bx
+        n, lab, st, cen = components_((self.lay > 60).astype(np.uint8), connectivity=8)
+        mine = np.zeros(n, bool)
+        for i in range(1, n):
+            mine[i] = x0 <= cen[i][0] < x1 and y0 <= cen[i][1] < y1
+        bl = self._blocks()
+        q = [bl[min(self.H - 1, int(c[1])), min(self.W - 1, int(c[0]))] for c in cen]
+        cnt, got = np.bincount(q, minlength=int(bl.max()) + 1), np.bincount(q, weights=mine, minlength=int(bl.max()) + 1)
+        mine |= got[q] > 0.6 * cnt[q]
+        mine[0] = False
+        if not mine.any():
+            return "No English text in this box."
+        ink = mine[lab]
+        ys, xs = nonzero_(ink)
+        a0, b0, a1, b1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        near = near_(ink, 6)
+        px = self.base[near].astype(np.int16)
+        q = (px[:, 0] >> 4) * 256 + (px[:, 1] >> 4) * 16 + (px[:, 2] >> 4)
+        col = np.median(px[q == int(np.bincount(q).argmax())], axis=0)
+        same = (np.abs(self.base.astype(np.int16) - col).max(axis=2) <= 26).astype(np.uint8)
+        same = cv2.morphologyEx(same, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        k, l2, s2, _ = components_(same, connectivity=4)
+        c = np.bincount(l2[near & (same > 0)], minlength=k)
+        c[0] = 0
+        i = int(c.argmax())
+        x, y, w, h, ar = (int(v) for v in s2[i])
+        room, note = None, ""
+        if c[i] and x > 1 and y > 1 and x + w < self.W - 1 and y + h < self.H - 1 and ar < 0.3 * self.H * self.W:
+            z = np.zeros((h + 2, w + 2), np.uint8)
+            z[1:-1, 1:-1] = l2[y:y + h, x:x + w] == i
+            cv2.drawContours(z, cv2.findContours(z, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0], -1, 1, -1)
+            t = max(5, int(0.22 * min(w, h))) | 1
+            z = cv2.morphologyEx(cv2.copyMakeBorder(z, t, t, t, t, cv2.BORDER_CONSTANT), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (t, t)))[t + 1:-t - 1, t + 1:-t - 1] > 0
+            room = np.zeros((self.H, self.W), bool)
+            room[y:y + h, x:x + w] = z
+            if float(room[ink].mean()) < 0.6 or int(room.sum()) < 1.15 * (a1 - a0) * (b1 - b0) * 0.8:
+                room = None
+        if room is None:
+            room, note = self.box_mask(*bx), "No closed bubble found round this text, so it was centred in your box."
+        else:
+            oth = near_((self.lay > 60) & ~ink, 4) & room
+            if oth.any():
+                room &= self.box_mask(*bx)
+                note = "There's another text in this bubble, so it was centred in the part inside your box."
+        w, h = a1 - a0, b1 - b0
+        ry = np.flatnonzero(room.any(axis=1))
+        ny = (ry[0] + ry[-1] + 1 - h) / 2
+        nx = float(a0)
+        for _ in range(3):
+            j = int(round(ny))
+            rows = [np.flatnonzero(v) for v in room[max(0, j):j + h]]
+            rows = [(v[0], v[-1] + 1) for v in rows if len(v)]
+            if not rows:
+                break
+            lo, hi = max(v[0] for v in rows), min(v[1] for v in rows)
+            if hi - lo < w:
+                lo, hi = float(np.mean([v[0] for v in rows])), float(np.mean([v[1] for v in rows]))
+            nx = (lo + hi - w) / 2
+        dx, dy = int(round(nx)) - a0, int(round(ny)) - b0
+        dx, dy = min(max(dx, -a0), self.W - a1), min(max(dy, -b0), self.H - b1)
+        if abs(dx) + abs(dy) < 2:
+            return "It's in the middle already."
+        g = 2
+        m = near_(ink, g) & ((lab == 0) | ink)
+        a = np.where(m, self.lay, 0)
+        self.lay[m] = 0
+        yy, xx = nonzero_(a)
+        v = a[yy, xx]
+        yy, xx = yy + dy, xx + dx
+        ok = (yy >= 0) & (yy < self.H) & (xx >= 0) & (xx < self.W)
+        np.maximum.at(self.lay, (yy[ok], xx[ok]), v[ok])
+        self.push()
+        return note
+
+    def _letters(self, x0=0, y0=0, x1=None, y1=None, white=0.8):
+        """Black letters with a white edge on the English page: [(slices, mask, their size)]."""
+        e = self.eng[y0:y1, x0:x1]
+        H, W = e.shape
+        n, lab, st, _ = components_((e < 120).astype(np.uint8), connectivity=8)
+        f = self.H / 1200
+        for i in range(1, n):
+            x, y, w, h, a = (int(v) for v in st[i])
+            if a < 5 or h > 90 * f or w > 120 * f or x == 0 or y == 0 or x + w == W or y + h == H:
+                continue
+            s = (slice(max(0, y - 4), y + h + 4), slice(max(0, x - 4), x + w + 4))
+            m = lab[s] == i
+            ds = cv2.distanceTransform((~m).astype(np.uint8), cv2.DIST_L2, 5)
+            if float((e[s][(ds > 1.6) & (ds <= 3.6)] > 200).mean() if ds.max() > 1.6 else 0) >= white:
+                yield (slice(s[0].start + y0, min(y0 + H, s[0].stop + y0)), slice(s[1].start + x0, min(x0 + W, s[1].stop + x0))), m, (w, h, a)
+
+    def lift_ink(self) -> None:
+        """English on the drawing comes from the program as part of the picture. Here it goes onto the text layer, so it can be moved and hidden like the rest."""
+        if self.eng is None:
+            return
+        v, ch = max3(self.base), any3(self.base != self.C)
+        for s, m, (w, h, a) in self._letters(white=0.6):
+            if not ch[s].any() or float((v[s][m] < 150).mean()) < 0.7 or float((self.lay[s][m] > 90).mean()) > 0.3 or float(ch[s][near_(m, 3)].mean()) < 0.4:
+                continue
+            k = near_(m, 2) & (self.lay[s] == 0) & (v[s] < 250)
+            if float((v[s][near_(m, 4.5) & ~near_(m, 2)] > 200).mean()) < 0.6:
+                continue
+            self.lay[s][k] = 255 - v[s][k]
+            self.base[s][k] = 255
+        self._b0[:], self._l0[:] = self.base, self.lay
+
+    def missing(self) -> np.ndarray:
+        """Letters of the English page that are nowhere near their place on the finished page (True = missing)."""
+        k = len(self.undo_), id(self.undo_[-1]) if self.undo_ else 0
+        if getattr(self, "_miss", (None,))[0] == k:
+            return self._miss[1]
+        out = np.zeros((self.H, self.W), bool)
+        if self.eng is not None:
+            now, e = self.picture(), self.eng
+            now = cv2.cvtColor(now, cv2.COLOR_BGR2GRAY)
+            f = self.H / 1200
+            R = int(34 * f)
+            for q, m, (w, h, a) in self._letters():
+                if h < 9 * f or w < 2 * f or a < 0.12 * w * h:
+                    continue
+                y, x = q[0].start + 4, q[1].start + 4
+                s = np.s_[y - 4:y + h + 4, x - 4:x + w + 4]
+                if m.shape != out[s].shape:
+                    continue
+                p = np.s_[max(0, y - 4 - R):y + h + 4 + R, max(0, x - 4 - R):x + w + 4 + R]
+                if float(cv2.matchTemplate(now[p], e[s], cv2.TM_CCOEFF_NORMED).max()) < 0.62:
+                    out[s] |= m
+        self._miss = (k, out)
+        return out
+
+    def layers(self, page=True, clean=True, text=True, y0=0, y1=None, x0=0, x1=None) -> np.ndarray:
+        """The page with only some of its layers showing."""
+        if page and clean and text:
+            return self.picture(y0, y1, x0, x1)
+        y1, x1 = self.H if y1 is None else y1, self.W if x1 is None else x1
+        s = np.s_[y0:y1, x0:x1]
+        b, c = self.base[s], self.C[s]
+        if clean:
+            o = b.copy() if page else np.where(any3(b != c)[..., None], b, np.uint8(150))
+        else:
+            o = c.copy() if page else np.full_like(c, 150)
+        if not text:
+            return o
+        keep = self.base
+        self.base = np.empty((self.H, self.W, 3), np.uint8)
+        self.base[s] = o
+        try:
+            return self.picture(y0, y1, x0, x1)
+        finally:
+            self.base = keep
+
     def picture(self, y0=0, y1=None, x0=0, x1=None) -> np.ndarray:
         y1, x1 = self.H if y1 is None else y1, self.W if x1 is None else x1
         l = self.lay[y0:y1, x0:x1]
@@ -12684,7 +13752,12 @@ def review_load(npz) -> dict:
     except Exception as e:  # noqa: BLE001
         fault()
         meta["_note"] = f"The English page could not be opened ({e})."
-    return {"npz": npz, "meta": meta, "ed": PageEdit(C, base, lay, eng)}
+    pe = PageEdit(C, base, lay, eng)
+    try:
+        pe.lift_ink()
+    except Exception:  # noqa: BLE001
+        fault()
+    return {"npz": npz, "meta": meta, "ed": pe}
 
 
 def review_save(npz, meta, C, base, lay, fmt="jpg", keep_orig=False) -> None:
@@ -12694,7 +13767,7 @@ def review_save(npz, meta, C, base, lay, fmt="jpg", keep_orig=False) -> None:
         import shutil
         dst.parent.mkdir(parents=True, exist_ok=True)
         tmp = dst.with_name(dst.name + ".tmp")
-        shutil.copyfile(meta["color"], tmp)                     # nothing was done to this page: byte-for-byte copy
+        shutil.copyfile(meta["color"], tmp)
         os.replace(tmp, dst)
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -12731,14 +13804,13 @@ def _process(args):
         write_psd(dst.with_suffix(".psd"), pd["base"], pd["layer"], pd["moves"], pd["original"] if keep_orig else None)
     trace_save(row, dst, rep, "made")
     flag = bool(rep["unplaced_english"] or rep["clipped"])
-    if not draft and (flag or rep["accepted"] == 0):             # (the Review tab marks these spots itself)
+    if not draft and (flag or rep["accepted"] == 0):
         try:
             h = 1100 / C.shape[0]
             imwrite(work_dir(out_root) / "_review" / (cpath.parent.name + "__" + dst.stem + ".jpg"), np.hstack([cv2.resize(C, None, fx=h, fy=h), cv2.resize(out, None, fx=h, fy=h)]), 85)
         except Exception as e:  # noqa: BLE001
             fault()
             print(f"  (side-by-side picture for {dst.name} not saved: {type(e).__name__})", flush=True)
-    # only what the main program needs: finished pages used to be sent back whole and could fill the memory while a slow page held up the queue
     slim = {k: rep[k] for k in ("accepted", "margin_text_px", "second_look", "text_left", "centre") if k in rep}
     slim.update({k: [0] * len(rep[k]) for k in ("unplaced_english", "clipped", "skipped")})
     return str(cpath), str(dst), slim, flag
@@ -12761,13 +13833,29 @@ def _mostly_bw(paths) -> bool:
     return n > 0 and bw > 0.6 * n
 
 
+COVER_NAMES = "*p000*; *cover*"
+
+
+def is_cover(path, names: str = COVER_NAMES) -> bool:
+    """Is this page a cover, going by its file name? A number at the end of a pattern part is a whole number: *p000* is p000, not p0001."""
+    stem = re.split(r"[\\/]", str(path))[-1].rsplit(".", 1)[0].lower()
+    for w in (w.strip().lower() for w in re.split(r"[;,]", names or "")):
+        if w.strip("*? ") and re.fullmatch(re.sub(r"(\d)\.\*", r"\1(?!\\d).*", "".join({"*": ".*", "?": "."}.get(ch, re.escape(ch)) for ch in w)), stem):
+            return True
+    return False
+
+
 def cmd_run(a, rows=None):
     trace_run(a.out, "letter")
     rows = rows or json.loads(Path(a.map).read_text(encoding="utf-8"))
+    if getattr(a, "skip_cover", True):
+        rows = [dict(r, status="cover") if is_cover(r["color"], getattr(a, "cover_names", COVER_NAMES)) else r for r in rows]
+        _nc = sum(1 for r in rows if r["status"] == "cover")
+        print(f"{_nc} cover page(s) skipped: not lettered, they go in as they are" if _nc else "no cover page found by its name - see the box beside \"Skip the cover page\" / --cover-names", flush=True)
     todo = [r for r in rows if r["status"] == "ok" or (a.include_weak and r["status"] == "weak")]
-    skipped = len(rows) - len(todo)
+    skipped = sum(1 for r in rows if r["status"] != "cover") - len(todo)
     out_root = Path(a.out)
-    dup_names = out_folders([r["color"] for r in rows])         # decided from every page of the run, so it does not change when some are already made
+    dup_names = out_folders([r["color"] for r in rows])
     if dup_names:
         print(f"{len(dup_names)} source folders - one sub-folder each in {out_root}:", flush=True)
         for _q in dup_names.values():
@@ -12776,7 +13864,7 @@ def cmd_run(a, rows=None):
     if review:
         _clean_too = getattr(a, "clean_unmatched", False)
         _inrun = {r["color"] for r in todo}
-        _all = list(rows)                                         # (the pages without an English page are in it too, as they are)
+        _all = list(rows)
         _keepd = drafts_to_keep(out_root, [flat_out(out_root, Path(r["color"]), dup_names) for r in _all])
     if getattr(a, "skip_existing", False):
         _fmt = getattr(a, "format", "jpg")
@@ -12790,8 +13878,8 @@ def cmd_run(a, rows=None):
             if _fmt in ("psd", "both"):
                 _need.append(_d.with_suffix(".psd"))
             if _need == [_d] and _d.exists() and _d.stat().st_size == Path(r["color"]).stat().st_size:
-                _keep.append(r)                                   # only the colour page itself was put there earlier, when its English page was not found
-            elif _need and all(x.exists() for x in _need) and not (review and draft_meta(draft_path(out_root, _d))):      # (Review: goes by the draft; making a draft changes nothing in the output folder)
+                _keep.append(r)
+            elif _need and all(x.exists() for x in _need) and not (review and draft_meta(draft_path(out_root, _d))):
                 _had += 1
             else:
                 _keep.append(r)
@@ -12802,6 +13890,7 @@ def cmd_run(a, rows=None):
             _all = [r for r in _all if r["color"] not in _gone or str(flat_out(out_root, Path(r["color"]), dup_names)) in _keepd]
         todo = _keep
     if review:
+        _hand = set(_keepd)
         review_index(out_root, [flat_out(out_root, Path(r["color"]), dup_names) for r in _all])
         _n0 = len(todo)
         todo = [r for r in todo if str(flat_out(out_root, Path(r["color"]), dup_names)) not in _keepd]
@@ -12814,7 +13903,7 @@ def cmd_run(a, rows=None):
             if _n1 != len(todo):
                 print(f"carrying on: {_n1 - len(todo)} page(s) already have a finished draft and are not made again (to redo them, untick \"Don't overwrite pages already in the output folder\")")
             _keepd = _keepd | _ready
-        for r in todo:                                           # an old draft must not be reviewed while its new one is still being made
+        for r in todo:
             draft_path(out_root, flat_out(out_root, Path(r["color"]), dup_names)).with_suffix(".json").unlink(missing_ok=True)
         if _n0 != len(todo):
             print(f"{_n0 - len(todo)} page(s) you already edited or saved in Review are left as they are")
@@ -12822,8 +13911,6 @@ def cmd_run(a, rows=None):
         print("Most of the pages to letter are black-and-white, so this is taken to be a B/W edition and they are lettered too")
         a.bw_process = True
     if not getattr(a, "bw_process", False):
-        # pages that are black & white in the colour set (cover/credits/ads taken from the official English release) already
-        # carry English: they are copied through untouched, never retypeset
         import shutil
         dn = dup_names
         keep_rows, bw = [], 0
@@ -12852,8 +13939,9 @@ def cmd_run(a, rows=None):
             print(f"{bw} black-and-white page(s) taken to be in English already, copied through unchanged (to letter them, turn on \"Also letter black-and-white pages\" / --process-bw)")
         todo = keep_rows
     _none = [r for r in rows if not (r["status"] == "ok" or (a.include_weak and r["status"] == "weak"))]
-    if _none and not getattr(a, "clean_unmatched", False):
-        # a page without a sure English page is not lettered, but it is not left out of the volume either: it goes in as it is
+    if getattr(a, "clean_unmatched", False):
+        _none = [r for r in _none if r["status"] == "cover"]
+    if _none:
         import shutil
         put = []
         for r in _none:
@@ -12861,14 +13949,16 @@ def cmd_run(a, rows=None):
             dst_ = flat_out(out_root, cp_, dup_names)
             try:
                 if review:
-                    if not draft_meta(draft_path(out_root, dst_)):
+                    if not draft_meta(draft_path(out_root, dst_)) or r["status"] == "cover" and str(dst_) not in _hand:
                         _im0 = imread(cp_)
                         draft_write(out_root, dst_, r, _im0, _im0, None, untouched=True)
-                        put.append(cp_)
-                elif not dst_.exists():                          # (one you made by hand stays)
+                        if r["status"] != "cover":
+                            put.append(cp_)
+                elif not dst_.exists() or r["status"] == "cover" and not getattr(a, "skip_existing", False):
                     dst_.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(cp_, dst_)
-                    put.append(cp_)
+                    if r["status"] != "cover":
+                        put.append(cp_)
             except Exception as e:  # noqa: BLE001
                 fault()
                 print(f"  {cp_.name}: could not be added ({type(e).__name__})", flush=True)
@@ -12876,16 +13966,16 @@ def cmd_run(a, rows=None):
             print(f"{len(put)} page(s) without a sure English page were added as they are, still in Japanese:", flush=True)
             for p in put:
                 print(f"   {p.parent.name} / {p.name}", flush=True)
-    ai = run_ai_scan(a, [Path(r["color"]) for r in rows], out_root)
+    ai = run_ai_scan(a, [Path(r["color"]) for r in rows if r["status"] != "cover"], out_root)
     if ai == "dryrun":
         return
     from collections import deque
-    _found: deque = deque()                                      # pages the text finder is through with, when it runs alongside
+    _found: deque = deque()
     _finder = None
     if getattr(a, "no_text_finder", False):
         os.environ["LT_NO_TEXTFINDER"] = "1"
     else:
-        _sq = sorted(todo, key=lambda r: (lambda wh: wh[0] > 1.15 * wh[1])(page_size(r["color"])))                      # (double pages last, as they are made)
+        _sq = sorted(todo, key=lambda r: (lambda wh: wh[0] > 1.15 * wh[1])(page_size(r["color"])))
         _finder = run_text_finder([Path(r["color"]) for r in _sq], ready=lambda p: _found.append(str(p)))
     npath = getattr(a, "nudges", None) or str(NUDGE_FILE)
     nd_all = load_nudges(npath)
@@ -12898,20 +13988,19 @@ def cmd_run(a, rows=None):
     if getattr(a, "format", "jpg") in ("jpg", "both") and todo and not review:
         print(f"JPEG quality, taken from each colour page: {jpeg_summary(r['color'] for r in todo)}", flush=True)
     review_dir = work_dir(out_root) / "_review"
-    work_dir(out_root).mkdir(parents=True, exist_ok=True)         # (the reports go here, also when no page was flagged)
+    work_dir(out_root).mkdir(parents=True, exist_ok=True)
     log = []
     left_rows: list = []
     second_total = 0
     t0 = time.time()
     failed_pages: list = []
-    # never start more workers than the free memory can carry (13 workers on 0.3 GB free is what killed earlier runs)
     _force = bool(getattr(a, "force_workers", False))
     _want = max(1, int(a.workers))
 
     def _fit(gb: float) -> int:
         """How many workers to start right now, for pages that need `gb` of memory each."""
         if _force:
-            tot = hardware_info().get("ram_total_gb")               # other programs may be pushed aside, but more than the PC has at all would only crash the run
+            tot = hardware_info().get("ram_total_gb")
             most = max(1, int((tot - 3.0) // gb)) if tot else _want
             return min(_want, most) if gb <= 1.05 * GB_PER_WORKER else min(most, max(1, (_want + 1) // 2))
         free = hardware_info().get("ram_free_gb")
@@ -12932,9 +14021,8 @@ def cmd_run(a, rows=None):
             print(f"  note: that needs about {_fit(_gb1) * _gb1 + 1.0:.0f} GB of free memory and {_fr:.1f} GB is free, so other programs (browser tabs) may reload or slow down", flush=True)
     from concurrent.futures import FIRST_COMPLETED, wait as _wait
     from concurrent.futures.process import BrokenProcessPool
-    # double pages need more memory: last, with fewer workers
     _late = {str(p) for p in _finder.todo} if _finder is not None else set()
-    _late = {str(Path(r["color"])): r for r in todo if str(Path(r["color"])) in _late}               # pages that still wait for the text finder
+    _late = {str(Path(r["color"])): r for r in todo if str(Path(r["color"])) in _late}
     _now = [r for r in todo if str(Path(r["color"])) not in _late]
     _pending = deque([r for r in _now if r["color"] not in _doubles] + [r for r in _now if r["color"] in _doubles])
     _total, _done_n, _limit, _last_nw = len(todo), 0, 10 ** 6, 0
@@ -12946,7 +14034,7 @@ def cmd_run(a, rows=None):
             q = _late.pop(_found.popleft(), None)
             if q is not None:
                 _pending.append(q)
-        if gone and _late:                                       # (it stopped early: its pages are made without its help)
+        if gone and _late:
             _pending.extend(_late.values())
             _late.clear()
         return bool(_late)
@@ -12961,7 +14049,7 @@ def cmd_run(a, rows=None):
         log.append({"color": cp, "output": dst, "bubbles": rep["accepted"], "unplaced_english": len(rep["unplaced_english"]), "clipped": len(rep["clipped"]),
                     "skipped": len(rep["skipped"]), "margin_px": rep["margin_text_px"], "centre_hand_kept": rep.get("centre", {}).get("hand", 0)})
         second_total += rep.get("second_look", 0)
-        left_rows += [(Path(cp).name, *q) for q in rep.get("text_left", [])]
+        left_rows += [(Path(cp).name, *q) for q in rep.get("text_left", []) if str(q[4] if len(q) > 4 else "") not in (NOW_ENGLISH, NOW_WHITE)]
 
     while _more() or _pending:
         if not _pending:
@@ -12969,7 +14057,7 @@ def cmd_run(a, rows=None):
             continue
         _dbl = _pending[0]["color"] in _doubles
         _nw = max(1, min(_limit, _fit(_gb2 if _dbl else _gb1), len(_pending) + len(_late)))
-        _look = None if _nw >= _want else max(48, 12 * _nw)          # short of memory: look again after some pages, and add workers when some has come free
+        _look = None if _nw >= _want else max(48, 12 * _nw)
         if _nw != _last_nw and not (_force and _last_nw == 0):
             print(f"  {_nw} worker(s)" + (" (double pages)" if _dbl else "") + (" - more do not fit in the free memory right now" if _nw < min(_want, _limit, len(_pending)) else ""), flush=True)
         _last_nw = _nw
@@ -12979,7 +14067,6 @@ def cmd_run(a, rows=None):
             with ProcessPoolExecutor(_nw, initializer=_worker_init) as ex:
                 while True:
                     _wt = _more()
-                    # only a few pages are handed out ahead, and each is taken back the moment it is ready: a slow page holds up nobody
                     while not _starved and _pending and len(_run) < _nw + 2 and (_look is None or _sent < _look) and (_pending[0]["color"] in _doubles) == _dbl:
                         r = _pending.popleft()
                         try:
@@ -12991,7 +14078,7 @@ def cmd_run(a, rows=None):
                         _sent += 1
                     if not _run:
                         if _wt and not _pending and not _starved and (_look is None or _sent < _look):
-                            time.sleep(0.1)                      # the text finder is a page behind
+                            time.sleep(0.1)
                             continue
                         break
                     for fu in _wait(list(_run), timeout=0.3 if _wt else None, return_when=FIRST_COMPLETED)[0]:
@@ -13011,12 +14098,12 @@ def cmd_run(a, rows=None):
         if _broke:
             _starved += list(_run.values())
         if not _starved and _limit < _want:
-            _limit = min(_want, _limit + max(1, _limit // 3))              # a stretch without trouble: add workers again
+            _limit = min(_want, _limit + max(1, _limit // 3))
         if _starved:
             for r in reversed(_starved):
                 _tries[r["color"]] = _tries.get(r["color"], 0) + 1
                 if _nw == 1 and _tries[r["color"]] >= 4:
-                    failed_pages.append(Path(r["color"]).name)                 # not even alone, after several tries
+                    failed_pages.append(Path(r["color"]).name)
                     _done_n += 1
                 else:
                     _pending.appendleft(r)
@@ -13032,7 +14119,7 @@ def cmd_run(a, rows=None):
             print("   " + nm, flush=True)
     _rows_out = list(log)
     if getattr(a, "skip_existing", False) and log and (work_dir(out_root) / "report.csv").exists():
-        try:                                                  # keep the earlier report rows of the pages that were left alone
+        try:
             with open(work_dir(out_root) / "report.csv", newline="", encoding="utf-8-sig") as f0:
                 _old = [r0 for r0 in csv.DictReader(f0)]
             _now = {r0["color"] for r0 in log}
@@ -13068,7 +14155,7 @@ def cmd_run(a, rows=None):
     print(f"done. {flagged} pages flagged - side-by-sides in {review_dir}, full log in report.csv")
     if getattr(a, "clean_unmatched", False):
         _did = {r["color"] for r in rows if r["status"] == "ok" or (a.include_weak and r["status"] == "weak")}
-        left = [Path(r["color"]) for r in rows if (r["color"] not in _did if review else r not in todo)]
+        left = [Path(r["color"]) for r in rows if r["status"] != "cover" and (r["color"] not in _did if review else r not in todo)]
         if left:
             print(f"{len(left)} pages had no English match - cleaning them only")
             if review:
@@ -13078,9 +14165,6 @@ def cmd_run(a, rows=None):
         print("The pages are ready in the Review tab. The output folder stays empty until then: press \"Save page and go on\" for one page, or \"Save ALL pages\".")
 
 
-# --------------------------------------------------------------------------- #
-# Look-only AI backends (Gemini API / local manga-ocr) and the scan that feeds the cache
-# --------------------------------------------------------------------------- #
 GEMINI_PROMPT = (
     "Each image below is a crop of ONE speech bubble or caption box from a manga page, numbered. "
     "For each image decide whether any lettering is visible INSIDE the bubble: Japanese kana or kanji, Latin letters, "
@@ -13144,7 +14228,7 @@ class GeminiBackend:
         if not api_key:
             raise SystemExit("No Gemini API key found. Set the GEMINI_API_KEY environment variable "
                              "(or use --gemini-key-file path\\to\\key.txt).")
-        try:                                           # a request that never answers must not freeze the whole run
+        try:
             self.client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=90000))
         except Exception:  # noqa: BLE001
             fault()
@@ -13167,7 +14251,7 @@ class GeminiBackend:
             ver = float(mv.group(1)) if mv else 0.0
             flash, lite = "flash" in low, "lite" in low
             preview = any(x in low for x in ("preview", "exp"))
-            score = (not preview, ver, flash and not lite, not lite)   # stable first, then newest
+            score = (not preview, ver, flash and not lite, not lite)
             if flash and (best is None or score > best[0]):
                 best = (score, name)
         if not best:
@@ -13213,7 +14297,9 @@ class GeminiBackend:
                   "digits, punctuation, +/-/% signs; do not translate or correct). Return JSON only: "
                   '[{"text": "...", "box_2d": [ymin, xmin, ymax, xmax]}] with boxes normalised to 0-1000 over this image.')
         cfg = self.types.GenerateContentConfig(response_mime_type="application/json", temperature=0.0)
-        for attempt in range(4):
+        if time.time() < getattr(self, "rest", 0):
+            return None
+        for attempt in range(2):
             gap = self.min_gap - (time.time() - self._last)
             if gap > 0:
                 time.sleep(gap)
@@ -13233,7 +14319,10 @@ class GeminiBackend:
                 msg = str(e)
                 if re.search(r"API key|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|\b40[13]\b", msg, re.I):
                     raise SystemExit(f"Gemini rejected the request (key or permission problem): {msg[:300]}")
-                time.sleep(min(30.0, 2 ** attempt + random.random()))
+                if attempt or "RESOURCE_EXHAUSTED" in msg or "429" in msg:
+                    self.rest = time.time() + 600
+                    return None
+                time.sleep(2)
         return None
 
 
@@ -13486,7 +14575,7 @@ def run_ai_scan(a, pages: list, out_root: Path):
             print("  loading the local model ... (the very first time this downloads about 400 MB and can take several "
                   "minutes with no other output; later runs start in seconds)", flush=True)
         be = make_backend(n, a)
-        nb = batch if n == "gemini" else min(batch, 4)           # small steps so progress shows often
+        nb = batch if n == "gemini" else min(batch, 4)
         print(f"  {n} ready after {time.time() - t0:.0f}s - checking {len(keys)} crops", flush=True)
         t1 = time.time()
         for i in range(0, len(keys), nb):
@@ -13536,9 +14625,6 @@ def cmd_selftest_ai(a):
     sys.exit(1 if bad else 0)
 
 
-# --------------------------------------------------------------------------- #
-# clean (no English pages needed)
-# --------------------------------------------------------------------------- #
 def _clean_one(args):
     src, dst, white_thr, ai, out_root, review = args
     review_name = Path(src).parent.name + "__" + Path(dst).stem + ".jpg"
@@ -13556,7 +14642,7 @@ def _clean_one(args):
     else:
         dst.parent.mkdir(parents=True, exist_ok=True)
         import shutil
-        shutil.copy2(src, dst)               # untouched pages are copied byte-for-byte
+        shutil.copy2(src, dst)
     return str(src), str(dst), cl
 
 
@@ -13588,9 +14674,6 @@ def cmd_clean(a, pages: list[Path] | None = None, out_root: Path | None = None, 
     print(f"done. {changed} of {len(log)} pages needed cleaning - before/after images in {work_dir(out_root) / '_review_clean'}")
 
 
-# --------------------------------------------------------------------------- #
-# pair (single page; for tuning)
-# --------------------------------------------------------------------------- #
 def cmd_pair(a):
     C, E = imread(a.color), imread(a.english)
     r = register_gray(cv2.cvtColor(E, cv2.COLOR_BGR2GRAY), cv2.cvtColor(C, cv2.COLOR_BGR2GRAY))
@@ -13634,7 +14717,6 @@ def cmd_pair(a):
         imwrite(Path(a.out).with_suffix(".debug.jpg"), dbg, 80)
 
 
-# --------------------------------------------------------------------------- #
 def add_ai_args(p):
     p.add_argument("--check-japanese", choices=["none", "gemini", "local", "both"], default="none",
                    help="look-only AI check: is there still lettering inside a bubble? The AI answers yes/no; it never edits pixels")
@@ -13668,6 +14750,8 @@ def cli_main():
                        help="save nothing yet: make drafts, to be looked through, fixed and saved page by page in the window's Review tab")
         p.add_argument("--skip-existing", dest="skip_existing", action="store_true", default=False,
                        help="do NOT overwrite pages that already exist in the output folder: only pages that are missing there are made (re-run a big batch without redoing finished pages)")
+        p.add_argument("--no-skip-cover", dest="skip_cover", action="store_false", default=True, help="letter the cover pages too (by default they go in as they are)")
+        p.add_argument("--cover-names", default=COVER_NAMES, help="how the file name of a cover page looks; several with ; between them (default: \"%(default)s\")")
         p.add_argument("--auto-centre", dest="auto_centre", action="store_true", default=True, help=argparse.SUPPRESS)
         p.add_argument("--centre-all", dest="centre_all", action="store_true",
                        help="centre every block, even ones you moved by hand (their hand moves are dropped)")
@@ -13692,7 +14776,7 @@ def cli_main():
                        help="on tinted panels (tables) draw the English with a font instead of copying the scan (reads the words with Gemini; needs a key)")
         p.add_argument("--retype-font", help="force this font file (.ttf/.otf) for --retypeset-panels (default: the program picks the best match itself)")
         p.add_argument("--font-dir", help="extra folder of fonts to try when matching (a 'fonts' folder next to the script is tried too)")
-        p.add_argument("--free-text", action="store_true", help=argparse.SUPPRESS)          # (removed: lettering on the drawing is never touched; still accepted so old commands run)
+        p.add_argument("--free-text", action="store_true", help=argparse.SUPPRESS)
         p.add_argument("--format", choices=["jpg", "psd", "both"], default="jpg",
                        help="output format: jpg (default), psd (layered: white background, cleaned page, one text layer) or both")
         p.add_argument("--psd-original", action="store_true", help="PSD only: also include the untouched colour page as a hidden layer")
@@ -13749,7 +14833,7 @@ def cli_main():
     a = ap.parse_args()
     if getattr(a, "device", "gpu") == "cpu":
         os.environ["LT_DEVICE"] = "cpu"
-        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"               # no library in this run can see the GPU
+        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
     if getattr(a, "use_model_flag", False):
         os.environ["LT_USE_MODEL"] = "1"
     if getattr(a, "no_model", False):
@@ -13788,7 +14872,6 @@ def cli_main():
         cmd_run(a, rows)
 
 
-# ====================================================================== the window
 try:
     import tkinter as tk
     from tkinter import filedialog, messagebox, scrolledtext, ttk
@@ -13827,7 +14910,7 @@ def _protect(text: str):
         raw = text.encode("utf-8")
         buf = ctypes.create_string_buffer(raw, len(raw))
         bin_, bout = BLOB(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), BLOB()
-        crypt32, k32 = ctypes.windll.crypt32, ctypes.windll.kernel32            # type: ignore[attr-defined]
+        crypt32, k32 = ctypes.windll.crypt32, ctypes.windll.kernel32  # type: ignore[attr-defined]
         k32.LocalFree.argtypes = [ctypes.c_void_p]
         if not crypt32.CryptProtectData(ctypes.byref(bin_), "lettering transplant", None, None, None, 0, ctypes.byref(bout)):
             return None
@@ -13853,7 +14936,7 @@ def _unprotect(b64: str):
         raw = base64.b64decode(b64)
         buf = ctypes.create_string_buffer(raw, len(raw))
         bin_, bout = BLOB(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), BLOB()
-        crypt32, k32 = ctypes.windll.crypt32, ctypes.windll.kernel32            # type: ignore[attr-defined]
+        crypt32, k32 = ctypes.windll.crypt32, ctypes.windll.kernel32  # type: ignore[attr-defined]
         k32.LocalFree.argtypes = [ctypes.c_void_p]
         if not crypt32.CryptUnprotectData(ctypes.byref(bin_), None, None, None, None, 0, ctypes.byref(bout)):
             return None
@@ -13870,7 +14953,7 @@ _work = work_dir
 AUTOLOG = HERE / "lettering_transplant_last_run.log"
 if os.name != "nt" and not os.access(HERE, os.W_OK) or ".app/Contents" in str(HERE):          # a Mac app or a system folder is not written to
     AUTOLOG = SETTINGS.with_name(AUTOLOG.name)
-NUDGES = NUDGE_FILE      # hand adjustments (in your app-data folder); the command-line tool reads the same file
+NUDGES = NUDGE_FILE
 
 
 def _load_nudges() -> dict:
@@ -14022,13 +15105,13 @@ class FolderList(_TtkLabelFrame):
         self.glob = tk.StringVar(value=glob)
         ttk.Entry(row, textvariable=self.glob, width=22).pack(side="left", padx=6)
         ttk.Label(row, text=hint, foreground="#666").pack(side="left")
-        self.last_dir = ""            # where *this* list's folder dialog was last used
+        self.last_dir = ""
         self.on_pick = None
 
     def add(self):
         d = filedialog.askdirectory(title="Choose a folder", initialdir=_start_dir(self.last_dir, (self.paths() or [""])[-1]) or None)
         if d:
-            self.last_dir = str(Path(d))              # this list reopens beside what was picked here, whatever the other pickers did
+            self.last_dir = str(Path(d))
             if self.on_pick:
                 self.on_pick()
             if d not in self.paths():
@@ -14047,7 +15130,7 @@ class FolderList(_TtkLabelFrame):
         if not new:
             return
         up = os.path.normcase(os.path.normpath(d))
-        for i in reversed(range(len(have))):                     # the parent itself in the list would bring every volume in again
+        for i in reversed(range(len(have))):
             if os.path.normcase(os.path.normpath(have[i])) == up:
                 self.lb.delete(i)
         seen = {os.path.normcase(os.path.normpath(p)) for p in self.paths()}
@@ -14071,7 +15154,10 @@ class FolderList(_TtkLabelFrame):
 
 class ReviewTab(ttk.Frame if tk else object):
     """Page by page before saving: left the finished page, right the English page lined up with it."""
-    HINT = {"move": "Click English text to pick it up, then drag it. Drag a corner to resize. Delete removes it. Arrow keys nudge. For part of a text, drag a box around it.",
+    BOX = (("clean", "Clean Japanese text", "clean_box"), ("patch", "Undo white patch", "unpatch"), ("fill", "Fill patch with colour", "fill_patch"), ("back", "Return Japanese text", "japanese_back"),
+           ("centre", "Centre text in bubble", "centre_box"), ("copy", "Copy English here", "copy_box"), ("edge", "White edge", "edge_box"))
+    HINT = {"mark": "Drag a red box around a mistake, then press what should happen there (or keys 1-7). The box stays, so you can press more than one.",
+            "move": "Click English text to pick it up, then drag it. Drag a corner to resize. Delete removes it. Arrow keys nudge. For part of a text, drag a box around it.",
             "copy": "Drag a box around missed lettering, on either picture. It lands in the same place, ready to drag.",
             "erase": "Paint over what should go. It's filled with the flat colour around it, never redrawn.",
             "restore": "Paint over a spot to bring back the original page there."}
@@ -14085,10 +15171,13 @@ class ReviewTab(ttk.Frame if tk else object):
         self.drag, self._ph, self._job, self._savejob, self._dirty = None, {}, None, None, False
         from concurrent.futures import ThreadPoolExecutor
         self.pool, self.saver, self.ahead, self.saving = ThreadPoolExecutor(1), ThreadPoolExecutor(1), {}, set()
-        self.v_tool, self.v_shape = tk.StringVar(value="move"), tk.StringVar(value="Brush")
+        self.v_tool, self.v_shape = tk.StringVar(value="mark"), tk.StringVar(value="Brush")
         self.v_what, self.v_size = tk.StringVar(value="Japanese / page"), tk.IntVar(value=24)
         self.v_orig, self.v_doubt = tk.BooleanVar(value=False), tk.BooleanVar(value=True)
-        self.v_msg, self.v_head = tk.StringVar(value=self.HINT["move"]), tk.StringVar(value="Nothing to review yet. In Batch, tick \"Review pages before saving\" and press Start.")
+        self.v_msg, self.v_head = tk.StringVar(value=self.HINT["mark"]), tk.StringVar(value="Nothing to review yet. In Batch, tick \"Review pages before saving\" and press Start.")
+        self.red = None
+        self.v_lay = [tk.BooleanVar(value=True) for _ in range(3)]
+        self.v_miss = tk.BooleanVar(value=False)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
 
@@ -14100,16 +15189,29 @@ class ReviewTab(ttk.Frame if tk else object):
         self.b_save.pack(side="left")
         self.b_all = ttk.Button(a, text="Save ALL pages", command=self.save_all)
         self.b_all.pack(side="left", padx=(6, 0))
-        self._all = None                                         # {"stop": bool, "n": done, "of": all, "bad": [...]} while all pages are being saved
+        self._all = None
         ttk.Button(a, text="Undo", width=6, command=self.undo).pack(side="left", padx=(14, 2))
         ttk.Button(a, text="Redo", width=6, command=self.redo).pack(side="left")
         ttk.Button(a, text="Start this page over", command=self.reset).pack(side="left", padx=(6, 0))
         ttk.Button(a, text="Copy log of this page", command=lambda: self.app.copy_log(self.cur)).pack(side="left", padx=(6, 0))
         ttk.Label(a, textvariable=self.v_head).pack(side="left", padx=14)
 
-        b = ttk.Frame(self)
-        b.grid(row=1, column=0, sticky="ew", pady=6)
-        for v, t in (("move", "Move text"), ("copy", "Copy from English"), ("erase", "Erase"), ("restore", "Restore original")):
+        bb = ttk.Frame(self)
+        bb.grid(row=1, column=0, sticky="ew", pady=6)
+        b, d, l = ttk.Frame(bb), ttk.Frame(bb), ttk.Frame(bb)
+        for f in (b, d, l):
+            f.pack(fill="x", pady=(0, 4))
+        ttk.Label(d, text="In the red box:").pack(side="left", padx=(0, 6))
+        self.b_red = []
+        for i, (k, t, _f) in enumerate(self.BOX):
+            w = ttk.Button(d, text=f"{i + 1}  {t}", command=lambda k=k: self.in_box(k), state="disabled")
+            w.pack(side="left", padx=(0, 4))
+            self.b_red.append(w)
+        ttk.Label(l, text="Layers:").pack(side="left", padx=(0, 6))
+        for v, t in zip(self.v_lay, ("English text", "Cleaned parts", "Colour page")):
+            ttk.Checkbutton(l, text=t, variable=v, command=self.draw).pack(side="left", padx=(0, 8))
+        ttk.Checkbutton(l, text="Show missing English in red", variable=self.v_miss, command=self.draw).pack(side="left", padx=(10, 8))
+        for v, t in (("mark", "Red box"), ("move", "Move text"), ("copy", "Copy from English"), ("erase", "Erase"), ("restore", "Restore original")):
             ttk.Radiobutton(b, text=t, value=v, variable=self.v_tool, command=self._tool).pack(side="left", padx=(0, 8))
         ttk.Label(b, text="Erase:").pack(side="left", padx=(8, 3))
         ttk.Combobox(b, textvariable=self.v_what, values=["Japanese / page", "English text"], width=15, state="readonly").pack(side="left")
@@ -14163,7 +15265,9 @@ class ReviewTab(ttk.Frame if tk else object):
                 c.bind(f"<Shift-{k}>", lambda e, x=dx, y=dy: self.nudge(10 * x, 10 * y))
             for k in ("Delete", "BackSpace"):
                 c.bind(f"<{k}>", lambda e: self.delete())
-            c.bind("<Escape>", lambda e: self._settle())
+            c.bind("<Escape>", lambda e: self._esc())
+            for i, (k, _t, _f) in enumerate(self.BOX):
+                c.bind(f"<Key-{i + 1}>", lambda e, k=k: self.in_box(k))
         for c in (self.L, self.R, self.tree):
             c.bind("<Control-Return>", lambda e: self.save_next() or "break")
             c.bind("<Control-z>", lambda e: self.undo())
@@ -14177,7 +15281,6 @@ class ReviewTab(ttk.Frame if tk else object):
         ttk.Label(self, textvariable=self.v_msg, wraplength=1100, justify="left").grid(row=3, column=0, sticky="w", pady=(6, 0))
         self._out = None
 
-    # ------------------------------------------------------------ list of pages
     @staticmethod
     def _short(dst) -> str:
         s = Path(dst).stem
@@ -14251,7 +15354,6 @@ class ReviewTab(ttk.Frame if tk else object):
                     self.open(p)
                 return
 
-    # ------------------------------------------------------------ opening and keeping
     def open(self, dst):
         self.keep()
         if self.state_.get(dst, "wait") == "wait":
@@ -14268,7 +15370,7 @@ class ReviewTab(ttk.Frame if tk else object):
             self.v_msg.set(f"{self._short(dst)} can't be opened: {ex}")
             self._head()
             return
-        self.cur, self._dirty, self.fit = dst, False, True
+        self.cur, self._dirty, self.fit, self.red = dst, False, True, None
         if self.item.get(dst):
             self.tree.selection_set(self.item[dst])
             self.tree.see(self.item[dst])
@@ -14323,7 +15425,7 @@ class ReviewTab(ttk.Frame if tk else object):
     def _autokeep(self):
         self._savejob = None
         if self.drag or (self.pg and self.pg["ed"].sel is not None):
-            self._savejob = self.after(4000, self._autokeep)     # never let go of text that is being moved
+            self._savejob = self.after(4000, self._autokeep)
             return
         self.keep()
 
@@ -14432,7 +15534,7 @@ class ReviewTab(ttk.Frame if tk else object):
         if out == self._out and dst in self.item:
             if dst == self.cur and self.pg is not None:
                 if self._dirty or self.pg["ed"].sel is not None:
-                    self._dirty = True                           # being worked on right now: it needs saving again
+                    self._dirty = True
                     return
                 self.pg["meta"]["state"] = "saved"
             self.state_[dst] = "saved"
@@ -14450,7 +15552,7 @@ class ReviewTab(ttk.Frame if tk else object):
             messagebox.showerror("Page not saved", f"{self._short(dst)}: {err}")
             return
         if self._dirty and self.cur == dst:
-            self._label(dst)                                     # changed again while it was being saved: still needs saving
+            self._label(dst)
             return
         pg["meta"]["state"] = "saved"
         draft_set(pg["npz"], {k: v for k, v in pg["meta"].items() if not k.startswith("_")})
@@ -14470,7 +15572,6 @@ class ReviewTab(ttk.Frame if tk else object):
         self.ahead.pop(dst, None)
         self.open(dst)
 
-    # ------------------------------------------------------------ drawing
     def later(self):
         if self._job is None:
             self._job = self.after(15, self._now)
@@ -14494,11 +15595,15 @@ class ReviewTab(ttk.Frame if tk else object):
         x0, y0, x1, y1 = max(0, int(self.ox)), max(0, int(self.oy)), min(ed.W, int(self.ox + vw) + 2), min(ed.H, int(self.oy + vh) + 2)
         size = (max(1, int(round((x1 - x0) * s))), max(1, int(round((y1 - y0) * s))))
         how = cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR if s < 3 else cv2.INTER_NEAREST
-        for c, im in ((self.L, ed.C[y0:y1, x0:x1] if self.v_orig.get() else ed.picture(y0, y1, x0, x1)), (self.R, None if ed.eng is None else ed.eng[y0:y1, x0:x1])):
+        for c, im in ((self.L, ed.C[y0:y1, x0:x1] if self.v_orig.get() else ed.layers(self.v_lay[2].get(), self.v_lay[1].get(), self.v_lay[0].get(), y0, y1, x0, x1)), (self.R, None if ed.eng is None else ed.eng[y0:y1, x0:x1])):
             c.delete("all")
             if im is None:
                 c.create_text(cw // 2, ch // 2, text="No English page for this one", fill="#aaa")
                 continue
+            if self.v_miss.get() and ed.eng is not None:
+                z = near_(ed.missing()[y0:y1, x0:x1], 1.5)
+                im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR) if im.ndim == 2 else im.copy()
+                im[z] = (30, 30, 255)
             im = cv2.resize(im, size, interpolation=how)
             ph = ImageTk.PhotoImage(Image.fromarray(im if im.ndim == 2 else cv2.cvtColor(im, cv2.COLOR_BGR2RGB)), master=self)
             self._ph[c] = ph
@@ -14507,10 +15612,15 @@ class ReviewTab(ttk.Frame if tk else object):
             for x, y, w, h, _why in self.pg["meta"].get("doubts") or []:
                 for c in (self.L, self.R):
                     c.create_rectangle(*self._scr(x - 4, y - 4), *self._scr(x + w + 4, y + h + 4), outline="#ff8c1a", width=2, dash=(5, 4))
+        if self.red is not None:
+            for c in (self.L, self.R):
+                c.create_rectangle(*self._scr(*self.red[:2]), *self._scr(*self.red[2:]), outline="#ff1f1f", width=3)
+        for w in self.b_red:
+            w.configure(state="normal" if self.red is not None else "disabled")
         if ed.sel is not None:
             x, y, w, h = (ed.sel[k] for k in "xywh")
             g = 6 / self.scale
-            x, y, w, h = x - g, y - g, w + 2 * g, h + 2 * g         # the frame stands a little outside, so it covers no letters
+            x, y, w, h = x - g, y - g, w + 2 * g, h + 2 * g
             self.L.create_rectangle(*self._scr(x, y), *self._scr(x + w, y + h), outline="#1f7aff", width=2)
             for px, py in ((x, y), (x + w, y), (x, y + h), (x + w, y + h)):
                 a, b = self._scr(px, py)
@@ -14568,9 +15678,51 @@ class ReviewTab(ttk.Frame if tk else object):
         self.ox, self.oy = ox - (e.x - x) / self.scale, oy - (e.y - y) / self.scale
         self.later()
 
-    # ------------------------------------------------------------ mouse
+    def _esc(self):
+        self._settle()
+        self.red = None
+        self.draw()
+
+    def in_box(self, k):
+        """One of the buttons under the tools: do it inside the red box."""
+        if self.pg is None or self.red is None or self.drag:
+            return "break"
+        ed, t, f = self.pg["ed"], *next((t, f) for a, t, f in self.BOX if a == k)
+        note = getattr(ed, f)(*self.red)
+        done = ed.sel is not None or not note or note.startswith(("There's another", "No closed", "White lettering", "Filled", "The drawing"))
+        if k == "copy" and ed.sel is not None:
+            ed.drop()
+            z = ed.lay > 100
+            x0, y0, x1, y1 = self.red
+            z[:y0], z[y1:], z[:, :x0], z[:, x1:] = False, False, False, False
+            if z.any() and float((ed.base[near_(z, 4) & ~z].min(axis=1) > 235).mean()) < 0.95:
+                ed.edge_box(*self.red)
+        if done:
+            self._note(t)
+            self.changed()
+        else:
+            self.draw()
+        self.v_msg.set(note or f"{t}: done. Not right? Press Undo (Ctrl+Z).")
+        return "break"
+
+    def _note(self, what):
+        """Every fix is also written down, so the program can be taught from it."""
+        try:
+            p = draft_dir(self._out).parent / "my fixes.csv"
+            new = not p.exists()
+            with open(p, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as h:
+                w = csv.writer(h)
+                if new:
+                    w.writerow(["page", "x0", "y0", "x1", "y1", "what"])
+                w.writerow([Path(self.cur).name, *(self.red or ("",) * 4), what])
+        except OSError:
+            fault()
+
     def _tool(self):
         self._settle()
+        if self.v_tool.get() != "mark":
+            self.red = None
+            self.draw()
         self.v_msg.set(self.HINT[self.v_tool.get()])
         self.L.focus_set()
 
@@ -14600,10 +15752,10 @@ class ReviewTab(ttk.Frame if tk else object):
         if self.pg is None:
             return
         t, ed, (x, y) = self.v_tool.get(), self.pg["ed"], self._pt(e)
-        if self.v_orig.get() and t != "copy":
+        if self.v_orig.get() and t not in ("copy", "mark"):
             self.v_orig.set(False)
             self.draw()
-        if e.widget is self.R and t != "copy":
+        if e.widget is self.R and t not in ("copy", "mark"):
             return
         if t == "move" or (t == "copy" and ed.sel is not None and e.widget is self.L):
             s = ed.sel
@@ -14627,7 +15779,7 @@ class ReviewTab(ttk.Frame if tk else object):
                     self.draw()
                     self.drag = ("box", e.widget, x, y)
                 return
-        if t == "copy" or self.v_shape.get() == "Box":
+        if t in ("copy", "mark") or self.v_shape.get() == "Box":
             self._settle()
             self.drag = ("box", e.widget, x, y)
         else:
@@ -14658,7 +15810,7 @@ class ReviewTab(ttk.Frame if tk else object):
         elif d[0] == "box":
             for c in (self.L, self.R):
                 c.delete("rub")
-                c.create_rectangle(*self._scr(d[2], d[3]), *self._scr(x, y), outline="#1f7aff", width=2, dash=(4, 3), tags="rub")
+                c.create_rectangle(*self._scr(d[2], d[3]), *self._scr(x, y), outline="#ff1f1f" if self.v_tool.get() == "mark" else "#1f7aff", width=2, dash=(4, 3), tags="rub")
         elif d[0] == "paint":
             a = type("P", (), {})()
             a.x, a.y = self._scr(*d[1][-1])
@@ -14676,6 +15828,12 @@ class ReviewTab(ttk.Frame if tk else object):
         note = ""
         if d[0] == "box":
             small = abs(x - d[2]) * self.scale < 5 or abs(y - d[3]) * self.scale < 5
+            if t == "mark":
+                b = ed._box(d[2], d[3], x, y)
+                self.red = None if small or b[2] - b[0] < 4 or b[3] - b[1] < 4 else b
+                self.v_msg.set(self.HINT["mark"])
+                self.draw()
+                return
             if t == "move":
                 if small or not ed.pick_box(d[2], d[3], x, y):
                     note = "No English text there. If letters are part of the picture (white on black), use Erase and Copy from English."
@@ -14700,7 +15858,6 @@ class ReviewTab(ttk.Frame if tk else object):
         self.v_msg.set(note or self.HINT[t])
         self.changed()
 
-    # ------------------------------------------------------------ keys
     def nudge(self, dx, dy):
         if self.pg and self.pg["ed"].sel is not None:
             self.pg["ed"].sel["x"] += dx
@@ -14715,7 +15872,8 @@ class ReviewTab(ttk.Frame if tk else object):
 
     def undo(self):
         if self.pg:
-            self.pg["ed"].undo()
+            if self.pg["ed"].undo():
+                self._note("undo")
             self.changed()
         return "break"
 
@@ -14727,10 +15885,10 @@ class ReviewTab(ttk.Frame if tk else object):
 
     def close(self):
         self.keep()
-        if self._all is not None:                                # pages being written are finished, the rest stays unsaved in the list
+        if self._all is not None:
             self._all["stop"] = True
             self._allthread.join(60)
-        self.saver.shutdown(wait=True)                           # pages still being written are finished first
+        self.saver.shutdown(wait=True)
         self.pool.shutdown(wait=False)
         try:
             while True:
@@ -14747,7 +15905,7 @@ class App(_TkRoot):
         super().__init__()
         self.title("Lettering Transplant")
         self.proc: subprocess.Popen | None = None
-        self.last_dirs: dict = {}          # each Browse / Add button remembers its own last folder
+        self.last_dirs: dict = {}
         self.q: queue.Queue = queue.Queue()
         self.ui_q: queue.Queue = queue.Queue()
         self.imgs: dict = {}
@@ -14763,6 +15921,8 @@ class App(_TkRoot):
         self.v_cleanjp = tk.BooleanVar(value=True)
         self.v_free = tk.BooleanVar(value=False)
         self.v_skipex = tk.BooleanVar(value=False)
+        self.v_cover = tk.BooleanVar(value=True)
+        self.v_covname = tk.StringVar(value=COVER_NAMES)
         self.v_centre = tk.BooleanVar(value=True)
         self.v_centre_all = tk.BooleanVar(value=False)
         self.v_retype = tk.BooleanVar(value=False)
@@ -14831,7 +15991,6 @@ class App(_TkRoot):
         else:
             self.t_rev.keep()
 
-    # ------------------------------------------------------------------ batch tab
     def _build_batch(self):
         f = self.t_batch
         f.columnconfigure(0, weight=1)
@@ -14944,6 +16103,11 @@ class App(_TkRoot):
                         variable=self.v_cleanjp).pack(side="left")
         ttk.Checkbutton(r3, text="Also clean pages with no English match", variable=self.v_cleanun).pack(side="left", padx=14)
         ttk.Checkbutton(r3, text="Don't overwrite pages already in the output folder", variable=self.v_skipex).pack(side="left", padx=14)
+        r3c = ttk.Frame(s)
+        r3c.pack(fill="x", pady=(6, 0))
+        ttk.Checkbutton(r3c, text="Skip the cover page (it goes in as it is)", variable=self.v_cover).pack(side="left")
+        ttk.Label(r3c, text="Its file name looks like").pack(side="left", padx=(14, 4))
+        ttk.Entry(r3c, textvariable=self.v_covname, width=24).pack(side="left")
         r5 = ttk.Frame(s)
         r5.pack(fill="x", pady=(6, 0))
         ttk.Label(r5, text="Save pages as").pack(side="left")
@@ -14964,7 +16128,6 @@ class App(_TkRoot):
         ttk.Checkbutton(r4c, text="Retypeset text on tinted panels / tables with a font (reads the words with Gemini - needs your key below)",
                         variable=self.v_retype).pack(side="left")
 
-    # ------------------------------------------------------------------ single page tab
     def _build_one(self):
         f = self.t_one
         f.columnconfigure(1, weight=1)
@@ -15029,7 +16192,6 @@ class App(_TkRoot):
         self.cv.bind("<Button-5>", lambda e: self.cv.yview_scroll(3, "units"))
         ttk.Label(f, textvariable=self.v_pstatus, wraplength=900, justify="left").grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
-    # ------------------------------------------------------------------ helpers
     def _pick_dir(self, var, key="out"):
         d = filedialog.askdirectory(title="Choose a folder", initialdir=_start_dir(self.last_dirs.get(key, ""), var.get().strip()) or None)
         if d:
@@ -15071,7 +16233,6 @@ class App(_TkRoot):
                     clean_japanese=bool(self.v_cleanjp.get()), free_text=False,
                     auto_centre=bool(self.v_centre.get()))
 
-    # ------------------------------------------------------------------ batch run
     def start(self, cmd: str):
         if self.proc:
             return
@@ -15128,6 +16289,9 @@ class App(_TkRoot):
                 a.append("--review")
             if self.v_skipex.get():
                 a.append("--skip-existing")
+            if not self.v_cover.get():
+                a.append("--no-skip-cover")
+            a.append("--cover-names=" + (self.v_covname.get().strip() or COVER_NAMES))
             a.append("--auto-centre" if o["auto_centre"] else "--no-auto-centre")
             if o["auto_centre"] and self.v_centre_all.get():
                 a.append("--centre-all")
@@ -15179,10 +16343,10 @@ class App(_TkRoot):
         self._append(f"\nUsing {cli.name}\n$ " + " ".join(f'"{x}"' if " " in x else x for x in a[3:]) + "\n")
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
         if self.v_key.get().strip():
-            env["GEMINI_API_KEY"] = self.v_key.get().strip()       # handed to the child process only; never written to disk
+            env["GEMINI_API_KEY"] = self.v_key.get().strip()
         kw: dict = {}
         if os.name == "nt":
-            kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+            kw["creationflags"] = 0x08000000
         else:
             kw["start_new_session"] = True
         try:
@@ -15246,7 +16410,7 @@ class App(_TkRoot):
                         if re.search(r"verifying|compositing|reading|flattening", val):
                             self.pb.configure(mode="indeterminate")
                             self.pb.start(12)
-                else:  # end
+                else:
                     self.pb.stop()
                     self.pb.configure(mode="determinate", value=0)
                     self.proc = None
@@ -15275,7 +16439,7 @@ class App(_TkRoot):
             pass
         if self.proc and getattr(self, "_review_run", False) and time.time() - self._rev_t > 3 and self.nb.select() == str(self.t_rev):
             self._rev_t = time.time()
-            self.t_rev.refresh()                                # pages can be reviewed while the rest is still being made
+            self.t_rev.refresh()
         try:
             while True:
                 item = self.ui_q.get_nowait()
@@ -15284,7 +16448,6 @@ class App(_TkRoot):
             pass
         self.after(100, self._poll)
 
-    # ------------------------------------------------------------------ single page
     def preview(self):
         c, e = self.v_pc.get().strip(), self.v_pe.get().strip()
         if not (Path(c).is_file() and Path(e).is_file()):
@@ -15381,7 +16544,6 @@ class App(_TkRoot):
                 self.cv.create_rectangle(x0, y0, x0 + b["w"] * s, y0 + b["h"] * s, outline="#ff3030" if picked else "#e6c200",
                                          width=3 if picked else 1, dash=() if picked else (3, 3))
 
-    # ------------------------------------------------------------------ hand adjustments
     def _page_key(self) -> str:
         return Path(self.v_pc.get().strip()).name
 
@@ -15523,7 +16685,6 @@ class App(_TkRoot):
                 return
             self.v_pstatus.set(f"Saved {p}")
 
-    # ------------------------------------------------------------------ log export
     def _gui_error(self, et, ev, tb) -> None:
         """An error in the window itself: into the log, instead of nowhere."""
         try:
@@ -15661,7 +16822,7 @@ class App(_TkRoot):
         add(f"output folder:   {self.v_out.get() or '(none)'}")
         add(f"workers {self.v_workers.get()}, white threshold {self.v_thr.get()}, edge margin {self.v_inset.get()}")
         add(f"margin text {self.v_margin.get()}, weak matches {self.v_weak.get()}, wipe leftover Japanese {self.v_cleanjp.get()}, "
-            f"clean unmatched {self.v_cleanun.get()}, letter B/W pages {self.v_bw.get()}, review {self.v_review.get()}, free text {self.v_free.get()}")
+            f"clean unmatched {self.v_cleanun.get()}, letter B/W pages {self.v_bw.get()}, review {self.v_review.get()}, free text {self.v_free.get()}, skip cover {self.v_cover.get()} ({self.v_covname.get()})")
         nd = _load_nudges()
         add(f"hand adjustments: {sum(len(v) for v in nd.values())} on {len(nd)} page(s) in {NUDGES.name}")
         add(f"AI models run on: {self.v_dev.get()}")
@@ -15712,7 +16873,7 @@ class App(_TkRoot):
         add("")
         add("--- full log (everything shown in the window) ---")
         text = self.log.get("1.0", "end").rstrip()
-        if short:                                                # of a long row of progress lines the first and the last say enough
+        if short:
             keep, ls = [], text.splitlines()
             pr = [bool(re.match(r"^\s*(?:text finder )?\d+/\d+\s+\(\d+s\)\s*$", x)) for x in ls]
             for i, x in enumerate(ls):
@@ -15756,7 +16917,6 @@ class App(_TkRoot):
         self.update()
         self.v_status.set(f"Log copied to the clipboard ({len(body):,} characters). Paste it into the chat.")
 
-    # ------------------------------------------------------------------ settings
     def _load(self):
         try:
             d = json.loads(SETTINGS.read_text(encoding="utf-8"))
@@ -15776,7 +16936,7 @@ class App(_TkRoot):
         for var, key in ((self.v_workers, "workers"), (self.v_thr, "thr"), (self.v_inset, "inset")):
             if key in d:
                 var.set(d[key])
-        self.v_profile.set(d.get("profile", "Balanced"))      # older settings files had no profile: start from the balanced setting
+        self.v_profile.set(d.get("profile", "Balanced"))
         if self.v_profile.get() != "Custom":
             self._apply_profile()
         self.v_margin.set(d.get("margin", False))
@@ -15784,12 +16944,14 @@ class App(_TkRoot):
         self.v_cleanjp.set(d.get("cleanjp", True))
         self.v_free.set(d.get("free", False))
         self.v_skipex.set(d.get("skipex", False))
-        self.v_centre.set(d.get("centre_on", True))     # new key: an old saved "off" no longer wins
+        self.v_cover.set(d.get("skip_cover", True))
+        self.v_covname.set(d.get("cover_names") or COVER_NAMES)
+        self.v_centre.set(d.get("centre_on", True))
         self.v_centre_all.set(d.get("centre_all", False))
         self.v_aibub.set(d.get("ai_bubbles", False))
         self.v_tf.set(d.get("second_look", True))
         self.v_dev.set("CPU only" if d.get("device") == "cpu" else "GPU")
-        self.v_force.set(d.get("force_workers", False) if d.get("force_asked") else True)      # full speed is the default; settings from before that change are moved to it once
+        self.v_force.set(d.get("force_workers", False) if d.get("force_asked") else True)
         self.v_dry.set(d.get("estimate_only", False))
         self.v_retype.set(d.get("retype", False))
         self.v_ai.set(d.get("ai", "none"))
@@ -15818,7 +16980,7 @@ class App(_TkRoot):
         def now():
             self._save_job = None
             self._write_settings()
-        for v in (self.v_workers, self.v_profile, self.v_thr, self.v_inset, self.v_margin, self.v_weak, self.v_cleanjp, self.v_cleanun, self.v_review, self.v_bw, self.v_free, self.v_skipex, self.v_centre, self.v_centre_all,
+        for v in (self.v_workers, self.v_profile, self.v_thr, self.v_inset, self.v_margin, self.v_weak, self.v_cleanjp, self.v_cleanun, self.v_review, self.v_bw, self.v_free, self.v_skipex, self.v_cover, self.v_covname, self.v_centre, self.v_centre_all,
                   self.v_aibub, self.v_tf, self.v_dev, self.v_force, self.v_retype, self.v_fmt, self.v_psdorig, self.v_ai, self.v_model, self.v_remember, self.v_dry, self.v_out):
             v.trace_add("write", later)
 
@@ -15832,7 +16994,7 @@ class App(_TkRoot):
                 "out": self.v_out.get(), "pc": self.v_pc.get(), "pe": self.v_pe.get(),
                 "workers": self.v_workers.get(), "profile": self.v_profile.get(), "thr": self.v_thr.get(), "inset": self.v_inset.get(),
                 "margin": self.v_margin.get(), "weak": self.v_weak.get(),
-                "cleanjp": self.v_cleanjp.get(), "cleanun": self.v_cleanun.get(), "bw": self.v_bw.get(), "review": self.v_review.get(), "free": self.v_free.get(), "skipex": self.v_skipex.get(), "centre_on": self.v_centre.get(), "retype": self.v_retype.get(),
+                "cleanjp": self.v_cleanjp.get(), "cleanun": self.v_cleanun.get(), "bw": self.v_bw.get(), "review": self.v_review.get(), "free": self.v_free.get(), "skipex": self.v_skipex.get(), "skip_cover": self.v_cover.get(), "cover_names": self.v_covname.get(), "centre_on": self.v_centre.get(), "retype": self.v_retype.get(),
                 "centre_all": self.v_centre_all.get(), "ai_bubbles": self.v_aibub.get(), "second_look": self.v_tf.get(), "device": self._device(), "force_workers": self.v_force.get(), "force_asked": True, "estimate_only": self.v_dry.get(),
                 "last_dirs": self.last_dirs, "ai": self.v_ai.get(), "model": self.v_model.get(), "fmt": self.v_fmt.get(), "psdorig": self.v_psdorig.get(),
                 **({"key_enc": _protect(self.v_key.get().strip())} if self.v_remember.get() and self.v_key.get().strip() and _protect("x") else {})},

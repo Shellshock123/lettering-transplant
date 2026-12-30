@@ -37,6 +37,24 @@ To save everything straight away without looking, untick **Review pages before s
 
 ### Review tools
 
+**Red box:** drag a box around a mistake on either page, then press a button (or its number key):
+
+| Key | What it does |
+|---|---|
+| 1 | Clean Japanese text |
+| 2 | Undo white patch: brings the drawing back, except right under the Japanese characters |
+| 3 | Fill patch with the colour around it (for plain backgrounds) |
+| 4 | Return Japanese text, and remove the English there |
+| 5 | Centre text in its speech bubble |
+| 6 | Copy the English here |
+| 7 | White edge around the text |
+
+For a caption the program skipped, press 1, 3 and 6.
+
+**Layers:** switch the English text, the cleaned parts and the colour page on and off. **Show missing English in red** marks letters that are in the English scan but not on your page. Sound effects light up too, because they stay Japanese on purpose.
+
+Other tools:
+
 - **Move text:** click English text and drag it, drag a corner to resize it, or press Delete to remove it
 - **Copy from English:** drag a box around lettering that was missed, and it lands in the same place
 - **Erase:** paint over leftover Japanese; it is filled with the flat colour around it
@@ -54,12 +72,15 @@ Running again overwrites pages already in the output folder. **Settings > Don't 
 
 - Matches each page to its English page by itself, including double-page spreads
 - Wipes the Japanese inside the speech bubbles, then places and centres the English
+- Letters captions on the drawing too: the Japanese is cleaned and the English gets a white edge
+- Copies the cover page as it is (**Settings > Skip the cover page**)
 - Saves JPEG, layered PSD, or both
 - Saves each JPEG with the same compression settings as the original page
 
 ## Limits
 
-- Japanese drawn over artwork (sound effects, chapter titles, captions with no bubble) mostly stays, and has to be cleaned and lettered by hand.
+- Sound effects outside speech bubbles stay Japanese on purpose. Coloured chapter titles and handwriting mostly stay too.
+- Where a caption stood on a drawing with several colours, some white can stay visible.
 - Some bubbles will need fixing by hand. That's what the Review tab is for.
 
 No manga pages are included. Use pages you have the right to use.
